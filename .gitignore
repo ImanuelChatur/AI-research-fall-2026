@@ -1,0 +1,36 @@
+# Virtual environment
+.venv/
+venv/
+
+# PyCharm
+.idea/
+
+# Python cache and build files
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Flask instance folder (secret key, local database, exports)
+instance/
+
+# Databases
+*.sqlite
+*.db
+
+# Test and coverage output
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environment files with secrets (e.g. API keys for the harness)
+.env
+
+# Harness run output (transcripts, diffs, reports)
+eval/runs/
+
+# OS files
+Thumbs.db
+desktop.ini
+.DS_Store
