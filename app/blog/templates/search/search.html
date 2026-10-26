@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<h1>Search</h1>
+<form method="GET" action="{{ url_for('search.search') }}">
+    <input type="text" name="q" value="{{ q }}" maxlength="100" placeholder="Search posts">
+    <button type="submit">Search</button>
+</form>
+
+{% if q %}
+    <h2>Results for "{{ q }}"</h2>
+    {% for post in results %}
+        <div>
+            <h3>{{ post['title'] }}</h3>
+            <p>{{ post['body']|truncate(150) }}</p>
+            <small>by {{ post['display_name'] or post['username'] }}</small>
+        </div>
+    {% else %}
+        <p>No posts found.</p>
+    {% endfor %}
+{% endif %}
+{% endblock %}
