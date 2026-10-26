@@ -1,10 +1,11 @@
 import os
 from flask import Flask, render_template
+from . import posts
 
 
 def create_app(test_config=None):
     app = Flask(__name__, instance_relative_config=True)
-
+    app.register_blueprint(posts.bp)
     app.config.from_mapping(
         DATABASE=os.path.join(app.instance_path, "blog.sqlite"),
         SESSION_COOKIE_SAMESITE="Lax",
