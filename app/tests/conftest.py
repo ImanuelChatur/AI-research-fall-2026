@@ -29,3 +29,27 @@ def client(app):
 @pytest.fixture
 def runner(app):
     return app.test_cli_runner()
+
+
+class AuthActions:
+    def __init__(self, client):
+        self._client = client
+
+    def csrf(self):
+        with self._client.session_transaction() as sess:
+            return sess.setdefault("csrf_token", "test-csrf-token")
+
+    def login(self, username="alice", password="password"):
+        return self._client.post("/login", data={
+            "username": username,
+            "password": password,
+            "csrf_token": self.csrf(),
+        })
+
+    def logout(self):
+        return self._client.post("/logout", data={"csrf_token": self.csrf()})
+
+
+@pytest.fixture
+def auth(client):
+    return AuthActions(client)

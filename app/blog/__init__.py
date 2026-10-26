@@ -20,6 +20,13 @@ def create_app(test_config=None):
     from . import db
     db.init_app(app)
 
+    #Make csrf_token available in templates
+    from .security import csrf_token
+    app.jinja_env.globals["csrf_token"] = csrf_token
+
+    from . import auth
+    app.register_blueprint(auth.bp)
+
     @app.route("/")
     def index():
         return render_template("index.html")
