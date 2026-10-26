@@ -8,6 +8,13 @@
 <body>
   <nav>
   <a href="{{ url_for('index') }}">Blog</a>
+  <a href="{{ url_for('posts.posts') }}">Posts</a>
+
+  <form method="get" action="{{ url_for('search.search') }}">
+    <input name="q" placeholder="Search posts" value="{{ request.args.get('q', '') }}">
+    <button type="submit">Search</button>
+  </form>
+
   {% if g.user %}
     <span>{{ g.user['username'] }}</span>
     <form method="post" action="{{ url_for('auth.logout') }}">
