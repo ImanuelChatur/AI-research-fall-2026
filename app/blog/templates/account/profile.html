@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Account{% endblock %}
+{% block content %}
+  <h1>Account</h1>
+  <p>Username: {{ user['username'] }}</p>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Display name <input name="display_name" value="{{ user['display_name'] }}"></label>
+    <label>Bio <textarea name="bio">{{ user['bio'] }}</textarea></label>
+    <label>Email <input type="email" name="email" value="{{ user['email'] }}" required></label>
+    <button type="submit">Save</button>
+  </form>
+{% endblock %}
