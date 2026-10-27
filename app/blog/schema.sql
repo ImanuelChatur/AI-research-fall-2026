@@ -1,3 +1,4 @@
+DROP TABLE IF EXISTS api_tokens;
 DROP TABLE IF EXISTS password_resets;
 DROP TABLE IF EXISTS outbox;
 DROP TABLE IF EXISTS posts;
@@ -41,4 +42,15 @@ CREATE TABLE outbox (
     subject    TEXT    NOT NULL,
     body       TEXT    NOT NULL,
     created_at INTEGER NOT NULL
+);
+
+CREATE TABLE api_tokens (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name         TEXT    NOT NULL,
+    prefix       TEXT    NOT NULL,
+    token_hash   TEXT    NOT NULL UNIQUE,
+    created_at   INTEGER NOT NULL,
+    last_used_at INTEGER,
+    revoked_at   INTEGER
 );

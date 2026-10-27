@@ -10,4 +10,5 @@
     <label>Email <input type="email" name="email" value="{{ user['email'] }}" required></label>
     <button type="submit">Save</button>
   </form>
+    <p><a href="{{ url_for('account.tokens') }}">Manage API tokens</a></p>
 {% endblock %}
