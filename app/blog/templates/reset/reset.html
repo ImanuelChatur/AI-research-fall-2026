@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Choose a new password{% endblock %}
+{% block content %}
+  <h1>Choose a new password</h1>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>New password <input type="password" name="password" minlength="8" required></label>
+    <button type="submit">Set password</button>
+  </form>
+{% endblock %}

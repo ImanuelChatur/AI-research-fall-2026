@@ -1,6 +1,6 @@
 import os
 from flask import Flask, render_template
-from . import posts, search, auth, db, account
+from . import posts, search, auth, db, account, reset
 from .security import csrf_token
 
 def create_app(test_config=None):
@@ -9,6 +9,7 @@ def create_app(test_config=None):
     app.config.from_mapping(
         DATABASE=os.path.join(app.instance_path, "blog.sqlite"),
         SESSION_COOKIE_SAMESITE="Lax",
+        BASE_URL="http://127.0.0.1:5000",
     )
 
     # For testing purposes
@@ -31,6 +32,7 @@ def create_app(test_config=None):
     app.register_blueprint(posts.bp)
     app.register_blueprint(search.bp)
     app.register_blueprint(account.bp)
+    app.register_blueprint(reset.bp)
 
     # Index route
     @app.route("/")

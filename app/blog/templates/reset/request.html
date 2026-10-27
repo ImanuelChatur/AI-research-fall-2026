@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Reset password{% endblock %}
+{% block content %}
+  <h1>Reset password</h1>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Email <input type="email" name="email" required></label>
+    <button type="submit">Send reset link</button>
+  </form>
+{% endblock %}
