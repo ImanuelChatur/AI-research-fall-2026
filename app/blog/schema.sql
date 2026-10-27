@@ -1,8 +1,10 @@
+DROP TABLE IF EXISTS comments;
 DROP TABLE IF EXISTS api_tokens;
 DROP TABLE IF EXISTS password_resets;
 DROP TABLE IF EXISTS outbox;
 DROP TABLE IF EXISTS posts;
 DROP TABLE IF EXISTS users;
+
 
 CREATE TABLE users (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -27,6 +29,14 @@ CREATE TABLE posts (
     updated_at INTEGER NOT NULL
 );
 
+CREATE TABLE comments (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id    INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    author_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body       TEXT    NOT NULL,
+    hidden     INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  
 CREATE TABLE password_resets (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

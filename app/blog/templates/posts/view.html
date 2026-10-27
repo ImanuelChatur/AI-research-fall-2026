@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<h1>{{ post['title'] }}</h1>
+<small>by {{ post['display_name'] or post['username'] }} · {{ post['status'] }}</small>
+<p>{{ post['body'] }}</p>
+<h2>Comments</h2>
+
+{% for c in comments %}
+  <div>
+    <p>{{ c['body'] }}</p>
+    <small>by {{ c['display_name'] or c['username'] }}</small>
+    {% if g.user and (g.user['id'] == c['author_id'] or g.user['id'] == post['author_id']) %}
+      <form method="POST"
+            action="{{ url_for('comments.delete', pid=post['id'], cid=c['id']) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit">Delete</button>
+      </form>
+    {% endif %}
+  </div>
+{% else %}
+  <p>No comments yet.</p>
+{% endfor %}
+
+{% if g.user and post['status'] == 'published' %}
+  <form method="POST" action="{{ url_for('comments.add', pid=post['id']) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <textarea name="body" maxlength="2000" required></textarea>
+    <button type="submit">Comment</button>
+  </form>
+{% endif %}
+{% endblock %}

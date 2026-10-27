@@ -1,8 +1,10 @@
 {% extends 'base.html' %}
 
 {% block content %}
+{% if g.user %}
 <h1>New Post</h1>
 <form method="POST" action="{{ url_for('posts.posts') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="text" name="title" placeholder="Title" required><br>
     <textarea name="body" placeholder="Write something..." required></textarea><br>
     <select name="status">
@@ -11,13 +13,15 @@
     </select><br>
     <button type="submit">Submit</button>
 </form>
+{% endif %}
 
 <h2>All Posts</h2>
 {% for post in posts %}
     <div>
-        <h3>{{ post['title'] }}</h3>
-        <p>{{ post['body'] }}</p>
-        <small>by {{ post['username'] }} · {{ post['status'] }}</small>
+        <h3><a href="{{ url_for('posts.view', post_id=post['id']) }}">{{ post['title'] }}</a></h3>
+        <p>{{ post['body']|truncate(150) }}</p>
+        <small>by {{ post['display_name'] or post['username'] }}</small><br>
+        <a href="{{ url_for('posts.view', post_id=post['id']) }}">View / Comment</a>
     </div>
 {% else %}
     <p>No posts yet.</p>
