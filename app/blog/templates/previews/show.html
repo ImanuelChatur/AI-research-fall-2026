@@ -1,0 +1,8 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<p><em>{% if post['status'] == 'draft' %}Draft preview{% else %}Preview{% endif %} (read-only)</em></p>
+<h1>{{ post['title'] }}</h1>
+<small>by {{ post['display_name'] or post['username'] }}</small>
+<p>{{ post['body'] }}</p>
+{% endblock %}

@@ -1,0 +1,9 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<h1>Preview link created</h1>
+<p>Copy it now. It won't be shown again:</p>
+<p><code>{{ link }}</code></p>
+<p>It expires in 7 days and only works for logged-in users.</p>
+<a href="{{ url_for('posts.view', post_id=post_id) }}">Back to post</a>
+{% endblock %}

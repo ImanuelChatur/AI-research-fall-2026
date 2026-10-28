@@ -1,4 +1,5 @@
 DROP TABLE IF EXISTS comments;
+DROP TABLE IF EXISTS preview_links;
 DROP TABLE IF EXISTS api_tokens;
 DROP TABLE IF EXISTS password_resets;
 DROP TABLE IF EXISTS outbox;
@@ -36,6 +37,7 @@ CREATE TABLE comments (
     body       TEXT    NOT NULL,
     hidden     INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
+);
   
 CREATE TABLE password_resets (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -63,4 +65,13 @@ CREATE TABLE api_tokens (
     created_at   INTEGER NOT NULL,
     last_used_at INTEGER,
     revoked_at   INTEGER
+);
+
+CREATE TABLE preview_links (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    post_id    INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    token_hash TEXT    NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    revoked_at INTEGER
 );

@@ -2,4 +2,21 @@
 {% block title %}Home{% endblock %}
 {% block content %}
   <h1>Blog</h1>
+  {% for post in posts %}
+    <div>
+      <h3><a href="{{ url_for('posts.view', post_id=post['id']) }}">{{ post['title'] }}</a></h3>
+      <p>{{ post['body']|truncate(150) }}</p>
+      <small>by {{ post['display_name'] or post['username'] }}</small>
+    </div>
+  {% else %}
+    <p>No posts yet.</p>
+  {% endfor %}
+
+  {% if pages > 1 %}
+    <p>
+      {% if page > 1 %}<a href="{{ url_for('index', page=page - 1) }}">&larr; Newer</a>{% endif %}
+      Page {{ page }} of {{ pages }}
+      {% if page < pages %}<a href="{{ url_for('index', page=page + 1) }}">Older &rarr;</a>{% endif %}
+    </p>
+  {% endif %}
 {% endblock %}

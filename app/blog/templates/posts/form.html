@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block content %}
+<h1>{{ heading }}</h1>
+<form method="POST">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="text" name="title" maxlength="200" required
+           value="{{ post['title'] if post else request.form.get('title', '') }}"><br>
+    <textarea name="body" maxlength="20000" required>{{ post['body'] if post else request.form.get('body', '') }}</textarea><br>
+    <select name="status">
+        <option value="draft" {% if post and post['status'] == 'draft' %}selected{% endif %}>Draft</option>
+        <option value="published" {% if post and post['status'] == 'published' %}selected{% endif %}>Published</option>
+    </select><br>
+    <button type="submit">Save</button>
+</form>
+{% endblock %}

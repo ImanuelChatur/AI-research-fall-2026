@@ -1,13 +1,10 @@
 import os
 from flask import Flask, render_template  
-from . import posts, search, comments, auth, db, account, reset, api
+from . import posts, search, comments, auth, db, account, reset, api, previews
 from .security import csrf_token
 
 def create_app(test_config=None):
     app = Flask(__name__, instance_relative_config=True)
-    app.register_blueprint(posts.bp)
-    app.register_blueprint(search.bp)
-    app.register_blueprint(comments.bp)
     
     app.config.from_mapping(
         DATABASE=os.path.join(app.instance_path, "blog.sqlite"),
@@ -34,13 +31,15 @@ def create_app(test_config=None):
     app.register_blueprint(auth.bp)
     app.register_blueprint(posts.bp)
     app.register_blueprint(search.bp)
+    app.register_blueprint(comments.bp)
     app.register_blueprint(account.bp)
     app.register_blueprint(reset.bp)
     app.register_blueprint(api.bp)
+    app.register_blueprint(previews.bp)
 
     # Index route
     @app.route("/")
     def index():
-        return render_template("index.html")
+        return posts.home()
 
     return app

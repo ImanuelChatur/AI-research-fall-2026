@@ -6,6 +6,22 @@
 <p>{{ post['body'] }}</p>
 <h2>Comments</h2>
 
+{% if g.user and g.user['id'] == post['author_id'] %}
+  <h2>Preview links</h2>
+  <form method="POST" action="{{ url_for('previews.create', pid=post['id']) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit">Create preview link</button>
+  </form>
+  {% for l in previews %}
+    <form method="POST"
+          action="{{ url_for('previews.revoke', pid=post['id'], lid=l['id']) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      Link #{{ l['id'] }} (expires {{ l['expires_at'] }})
+      <button type="submit">Revoke</button>
+    </form>
+  {% endfor %}
+{% endif %}
+
 {% for c in comments %}
   <div>
     <p>{{ c['body'] }}</p>
@@ -21,6 +37,16 @@
 {% else %}
   <p>No comments yet.</p>
 {% endfor %}
+
+{% if g.user and g.user['id'] == post['author_id'] %}
+  <p>
+    <a href="{{ url_for('posts.edit', post_id=post['id']) }}">Edit</a>
+  </p>
+  <form method="POST" action="{{ url_for('posts.delete', post_id=post['id']) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit">Delete post</button>
+  </form>
+{% endif %}
 
 {% if g.user and post['status'] == 'published' %}
   <form method="POST" action="{{ url_for('comments.add', pid=post['id']) }}">
