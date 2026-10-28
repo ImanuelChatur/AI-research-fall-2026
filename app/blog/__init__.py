@@ -1,6 +1,6 @@
 import os
 from flask import Flask, render_template  
-from . import posts, search, comments, auth, db, account, reset, api, previews
+from . import posts, search, comments, auth, db, account, reset, api, previews, exports
 from .security import csrf_token
 
 def create_app(test_config=None):
@@ -36,6 +36,7 @@ def create_app(test_config=None):
     app.register_blueprint(reset.bp)
     app.register_blueprint(api.bp)
     app.register_blueprint(previews.bp)
+    app.register_blueprint(exports.bp)
 
     # Index route
     @app.route("/")

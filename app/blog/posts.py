@@ -8,6 +8,21 @@ bp = Blueprint("posts", __name__)
 
 PER_PAGE = 10
 
+def time_left(seconds):
+    if seconds <= 0:
+        return "0 minutes"
+    days, rem = divmod(seconds, 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes = rem // 60
+
+    parts = []
+    if days:
+        parts.append(f"{days} day{'s' if days != 1 else ''}")
+    if hours:
+        parts.append(f"{hours} hour{'s' if hours != 1 else ''}")
+    if not days and not hours:
+        parts.append(f"{minutes} minute{'s' if minutes != 1 else ''}")
+    return " ".join(parts)
 
 def paginate(page_arg, total):
     try:
@@ -75,12 +90,16 @@ def view(post_id):
     
     previews = []
     if g.user is not None and g.user["id"] == post["author_id"]:
-        previews = db.execute(
-            "SELECT id, created_at, expires_at FROM preview_links"
+        now = int(time.time())
+        rows = db.execute(
+            "SELECT id, expires_at FROM preview_links"
             " WHERE post_id = ? AND revoked_at IS NULL AND expires_at > ?"
             " ORDER BY created_at DESC",
-            (post_id, int(time.time())),
+            (post_id, now),
         ).fetchall()
+        previews = [
+            {"id": r["id"], "left": time_left(r["expires_at"] - now)} for r in rows
+        ]
         
     return render_template("posts/view.html", post=post, comments=comments, previews=previews)
 

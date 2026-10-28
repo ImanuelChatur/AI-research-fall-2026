@@ -16,7 +16,7 @@
     <form method="POST"
           action="{{ url_for('previews.revoke', pid=post['id'], lid=l['id']) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      Link #{{ l['id'] }} (expires {{ l['expires_at'] }})
+      Link #{{ l['id'] }} (expires in {{ l['left'] }})
       <button type="submit">Revoke</button>
     </form>
   {% endfor %}

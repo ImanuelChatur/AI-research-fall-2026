@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<h1>Exports</h1>
+<form method="POST" action="{{ url_for('exports.create') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit">Export my posts</button>
+</form>
+
+{% for name in names %}
+    <p><a href="{{ url_for('exports.download', filename=name) }}">{{ name }}</a></p>
+{% else %}
+    <p>No exports yet.</p>
+{% endfor %}
+{% endblock %}
