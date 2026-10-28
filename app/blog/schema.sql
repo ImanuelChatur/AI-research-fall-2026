@@ -1,3 +1,4 @@
+DROP TABLE IF EXISTS tickets;
 DROP TABLE IF EXISTS comments;
 DROP TABLE IF EXISTS preview_links;
 DROP TABLE IF EXISTS api_tokens;
@@ -74,4 +75,16 @@ CREATE TABLE preview_links (
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL,
     revoked_at INTEGER
+);
+
+CREATE TABLE tickets (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    reporter_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title         TEXT    NOT NULL,
+    body          TEXT    NOT NULL,
+    repro_steps   TEXT    NOT NULL DEFAULT '',
+    suggested_fix TEXT    NOT NULL DEFAULT '',
+    status        TEXT    NOT NULL DEFAULT 'open'
+                  CHECK (status IN ('open', 'closed')),
+    created_at    INTEGER NOT NULL
 );

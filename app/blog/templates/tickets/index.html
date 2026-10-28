@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<h1>Tickets</h1>
+<p><a href="{{ url_for('tickets.new') }}">New ticket</a></p>
+{% for t in tickets %}
+    <div>
+        <h3><a href="{{ url_for('tickets.view', tid=t['id']) }}">{{ t['title'] }}</a></h3>
+        <small>{{ t['status'] }}{% if g.user['role'] == 'admin' %} · by {{ t['username'] }}{% endif %}</small>
+    </div>
+{% else %}
+    <p>No tickets yet.</p>
+{% endfor %}
+{% endblock %}

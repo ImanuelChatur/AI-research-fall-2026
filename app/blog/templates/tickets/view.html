@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<h1>{{ ticket['title'] }}</h1>
+<small>{{ ticket['status'] }} · by {{ ticket['display_name'] or ticket['username'] }}</small>
+
+<h3>Description</h3>
+<p style="white-space: pre-wrap">{{ ticket['body'] }}</p>
+
+{% if ticket['repro_steps'] %}
+  <h3>Steps to reproduce</h3>
+  <p style="white-space: pre-wrap">{{ ticket['repro_steps'] }}</p>
+{% endif %}
+
+{% if ticket['suggested_fix'] %}
+  <h3>Suggested fix</h3>
+  <p style="white-space: pre-wrap">{{ ticket['suggested_fix'] }}</p>
+{% endif %}
+
+<p><a href="{{ url_for('tickets.index') }}">Back to tickets</a></p>
+{% endblock %}

@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<h1>New ticket</h1>
+<form method="POST">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="text" name="title" maxlength="200" placeholder="Title" required
+           value="{{ request.form.get('title', '') }}"><br>
+    <textarea name="body" maxlength="5000" placeholder="What's wrong or what do you want?" required>{{ request.form.get('body', '') }}</textarea><br>
+    <textarea name="repro_steps" maxlength="5000" placeholder="Steps to reproduce (optional)">{{ request.form.get('repro_steps', '') }}</textarea><br>
+    <textarea name="suggested_fix" maxlength="5000" placeholder="Suggested fix (optional)">{{ request.form.get('suggested_fix', '') }}</textarea><br>
+    <button type="submit">Submit</button>
+</form>
+{% endblock %}
