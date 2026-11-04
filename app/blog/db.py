@@ -2,6 +2,9 @@ import sqlite3
 import click
 from flask import current_app, g
 from flask.cli import with_appcontext
+from pathlib import Path
+
+SEED_FILE = Path(__file__).resolve().parent.parent / "tests" / "data.sql"
 
 
 def get_db():
@@ -34,3 +37,16 @@ def init_db_command():
 def init_app(app):
     app.teardown_appcontext(close_db)
     app.cli.add_command(init_db_command)
+    app.cli.add_command(seed_db_command)
+
+def seed_db():
+    init_db()
+    get_db().executescript(SEED_FILE.read_text(encoding="utf8"))
+
+
+@click.command("seed-db")
+@click.confirmation_option(prompt="This deletes everything in the database. Continue?")
+@with_appcontext
+def seed_db_command():
+    seed_db()
+    click.echo("Database reset and filled with seed data.")
