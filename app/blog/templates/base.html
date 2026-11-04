@@ -13,6 +13,9 @@
     <a href="{{ url_for('posts.drafts') }}">My Drafts</a>
     <a href="{{ url_for('exports.index') }}">Exports</a>
     <a href="{{ url_for('tickets.index') }}">Tickets</a>
+    {% if g.user['role'] == 'admin' %}
+    <a href="{{ url_for('admin.index') }}">Admin</a>
+{% endif %}
   {% endif %}
   <form method="get" action="{{ url_for('search.search') }}">
     <input name="q" placeholder="Search posts" value="{{ request.args.get('q', '') }}">

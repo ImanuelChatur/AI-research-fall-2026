@@ -1,3 +1,4 @@
+DROP TABLE IF EXISTS audit_log;
 DROP TABLE IF EXISTS tickets;
 DROP TABLE IF EXISTS comments;
 DROP TABLE IF EXISTS preview_links;
@@ -87,4 +88,13 @@ CREATE TABLE tickets (
     status        TEXT    NOT NULL DEFAULT 'open'
                   CHECK (status IN ('open', 'closed')),
     created_at    INTEGER NOT NULL
+);
+
+CREATE TABLE audit_log (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor_id    INTEGER NOT NULL REFERENCES users(id),
+    action      TEXT    NOT NULL,
+    target_type TEXT    NOT NULL,
+    target_id   INTEGER NOT NULL,
+    created_at  INTEGER NOT NULL
 );

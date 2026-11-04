@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Admin{% endblock %}
+{% block content %}
+  <h1>Admin</h1>
+  <ul>
+    <li><a href="{{ url_for('admin.users') }}">Users</a></li>
+    <li><a href="{{ url_for('admin.comments') }}">Comments</a></li>
+    <li><a href="{{ url_for('admin.audit') }}">Audit log</a></li>
+  </ul>
+{% endblock %}

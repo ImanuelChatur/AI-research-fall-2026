@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Comments{% endblock %}
+{% block content %}
+  <h1>Recent comments</h1>
+  <table>
+    <tr><th>Author</th><th>Post</th><th>Comment</th><th></th></tr>
+    {% for c in comments %}
+      <tr>
+        <td>{{ c['username'] }}</td>
+        <td>#{{ c['post_id'] }}</td>
+        <td>{{ c['body'] }}</td>
+        <td>
+          <td>
+  {% if c['hidden'] %}
+    <form method="post" action="{{ url_for('admin.unhide_comment', comment_id=c['id']) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit">Unhide</button>
+    </form>
+  {% else %}
+    <form method="post" action="{{ url_for('admin.hide_comment', comment_id=c['id']) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit">Hide</button>
+    </form>
+  {% endif %}
+</td>
+        </td>
+      </tr>
+    {% endfor %}
+  </table>
+{% endblock %}

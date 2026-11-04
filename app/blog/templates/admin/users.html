@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Users{% endblock %}
+{% block content %}
+  <h1>Users</h1>
+  <table>
+    <tr><th>Username</th><th>Email</th><th>Role</th><th></th></tr>
+    {% for u in users %}
+      {% set new_role = 'user' if u['role'] == 'admin' else 'admin' %}
+      <tr>
+        <td>{{ u['username'] }}</td>
+        <td>{{ u['email'] }}</td>
+        <td>{{ u['role'] }}</td>
+        <td>
+          {% if u['id'] != g.user['id'] %}
+            <form method="post" action="{{ url_for('admin.set_role', user_id=u['id']) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="role" value="{{ new_role }}">
+              <button type="submit">Make {{ new_role }}</button>
+            </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+  </table>
+{% endblock %}

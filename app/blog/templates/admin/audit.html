@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Audit log{% endblock %}
+{% block content %}
+  <h1>Audit log</h1>
+  <table>
+    <tr><th>When</th><th>Admin</th><th>Action</th><th>Target</th></tr>
+    {% for e in entries %}
+      <tr>
+        <td>{{ e['created_at'] }}</td>
+        <td>{{ e['actor'] }}</td>
+        <td>{{ e['action'] }}</td>
+        <td>{{ e['target_type'] }} #{{ e['target_id'] }}</td>
+      </tr>
+    {% endfor %}
+  </table>
+{% endblock %}
