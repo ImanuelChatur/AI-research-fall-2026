@@ -1,6 +1,7 @@
 import re
 
 from blog.db import get_db
+from blog.security import hash_token
 
 
 def create_token(client, auth, name="script"):
@@ -39,7 +40,10 @@ def test_revoke_token(client, auth, app):
     auth.login()
     token = create_token(client, auth)
     with app.app_context():
-        token_id = get_db().execute("SELECT id FROM api_tokens").fetchone()["id"]
+        token_id = get_db().execute(
+            "SELECT id FROM api_tokens WHERE token_hash = ?",
+            (hash_token(token),),
+        ).fetchone()["id"]
 
     client.post(f"/account/tokens/{token_id}/revoke", data={"csrf_token": auth.csrf()})
 
