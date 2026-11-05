@@ -1,5 +1,9 @@
 # Start from an official image that already has Python 3.14.7 installed
 FROM python:3.14.7-slim
+# Install git (the harness uses it to see the agent's changes)
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git \
+ && rm -rf /var/lib/apt/lists/*
 
 # NEW: create a normal (non-admin) user called "agent"
 RUN useradd --create-home --uid 1000 agent
