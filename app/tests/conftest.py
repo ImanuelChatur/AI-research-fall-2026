@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 import pytest
@@ -15,10 +16,32 @@ def app(tmp_path):
         "DATABASE": str(tmp_path / "test.sqlite"),
         "SECRET_KEY": "test-secret",
     })
+    # keep files written under instance/ (exports) out of the real instance folder
+    app.instance_path = str(tmp_path / "instance")
     with app.app_context():
         init_db()
         get_db().executescript(DATA_SQL)
     yield app
+
+
+@pytest.fixture
+def make_post(app):
+    """Insert a post straight into the test database and return its id.
+
+    Seed users: alice = 1, bob = 2, admin = 3.
+    """
+    def _make(author_id=1, title="A post", body="Some body text", status="published"):
+        now = int(time.time())
+        with app.app_context():
+            db = get_db()
+            cur = db.execute(
+                "INSERT INTO posts (author_id, title, body, status, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (author_id, title, body, status, now, now),
+            )
+            db.commit()
+            return cur.lastrowid
+    return _make
 
 
 @pytest.fixture
