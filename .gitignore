@@ -34,3 +34,8 @@ eval/runs/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+.vscode/
+results/
+./harness_gpt_oss/.env.example
+.env.example
