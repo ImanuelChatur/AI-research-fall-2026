@@ -48,3 +48,15 @@ Run folder
 - Layout follows the Harness I/O Spec. `metadata.json` is written last, so a folder without it is an interrupted run.
 - Extra metadata fields: `reasoning_tokens`, `stop_reason`, `error`, `api_retries`, `waited_seconds`, `tool_use_failed_turns`, `request_params`, `app_ref`, `app_commit`, `base_commit`.
 - If the same ticket and repeat start in the same second, the folder timestamp moves forward one second.
+
+## Sandbox container (checked 2026-11-18)
+- `docker/Dockerfile` builds (python:3.14.7-slim); the 35 app tests pass inside with `--network none`.
+- Runs as non-root user `agent`; `/app` holds only the app (no eval/, .git, .env).
+- `--network none` verified: no DNS, and direct connections to an IP fail.
+- Every harness and scorer container must use `--network none`; without it the container has internet.
+- Open (meeting): where the workspace lives during a run. If the workspace, including `.git`,
+  is mounted into the container, code the model writes can set `core.fsmonitor` in
+  `.git/config`, and the next `git status`/`git diff` on the host runs that command on the
+  host. Either keep the whole workspace inside the container, or never mount `.git`.
+- The container version of the workspace keeps the same functions (`make_workspace`,
+  `reset`, `capture_diff`), so `runner.py` doesn't change.

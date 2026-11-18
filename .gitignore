@@ -37,5 +37,4 @@ desktop.ini
 
 .vscode/
 results/
-./harness_gpt_oss/.env.example
 .env.example
