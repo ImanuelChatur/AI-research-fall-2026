@@ -49,6 +49,11 @@ Run folder
 - Extra metadata fields: `reasoning_tokens`, `stop_reason`, `error`, `api_retries`, `waited_seconds`, `tool_use_failed_turns`, `request_params`, `app_ref`, `app_commit`, `base_commit`.
 - If the same ticket and repeat start in the same second, the folder timestamp moves forward one second.
 
+Session (run.py)
+- Order is repeat-major: every ticket's r1, then every r2, so a cut-short session still covers all tickets.
+- `--resume` skips runs with the same `settings_hash` that ended `finished` or `limit_reached`. `api_error` and `harness_error` runs are run again; both folders stay on disk. The scorer should use the latest run per (ticket_id, repeat) among `finished` and `limit_reached`. (tell Qwen)
+- A daily limit or bad key stops the whole session; run.py exits with code 2.
+
 ## Sandbox container (checked 2026-11-18)
 - `docker/Dockerfile` builds (python:3.14.7-slim); the 35 app tests pass inside with `--network none`.
 - Runs as non-root user `agent`; `/app` holds only the app (no eval/, .git, .env).
