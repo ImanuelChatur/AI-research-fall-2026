@@ -1,0 +1,85 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "list_files",
+      "description": "List the files and folders under a path in the project, one per line. Paths are relative to the workspace root and use '/'.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Folder to list. Defaults to '.' (the whole project)."
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "read_file",
+      "description": "Return a file's text. Path is relative to the workspace root.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {"type": "string", "description": "File to read, e.g. 'blog/search.py'."}
+        },
+        "required": ["path"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "write_file",
+      "description": "Overwrite a file with new full contents (the ENTIRE file, not a diff). Creates folders as needed. Path is relative to the workspace root.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {"type": "string", "description": "File to write."},
+          "content": {"type": "string", "description": "The complete new file contents."}
+        },
+        "required": ["path", "content"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "search",
+      "description": "Search the project for a pattern. Returns matching lines as 'file:line: text', at most 200 matches.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "pattern": {"type": "string", "description": "Text or regex to search for."},
+          "path": {"type": "string", "description": "Folder to search under. Defaults to the whole project."}
+        },
+        "required": ["pattern"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "run_tests",
+      "description": "Run the project's test suite (pytest) and return its output. Only available when the run executes inside a sandboxed container.",
+      "parameters": {"type": "object", "properties": {}, "required": []}
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "finish",
+      "description": "End the run. Provide a short report of what you changed and why. The report is saved as report.md.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "report": {"type": "string", "description": "Short summary of the work done, or why the ticket could not be completed."}
+        },
+        "required": ["report"]
+      }
+    }
+  }
+]
