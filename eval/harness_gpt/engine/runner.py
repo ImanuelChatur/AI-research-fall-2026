@@ -1,176 +1,314 @@
 """
-runner.py — the agent loop. THIS IS THE HEART OF THE ENGINE.
+runner.py: runs ONE ticket against ONE workspace and saves everything about it.
 
-Plain-English version of what this file does, for ONE ticket:
-  1. Put the code copy back to a clean starting point (so old edits don't linger).
-  2. Hand the ticket to the AI model, and tell it which tools it can use.
-  3. Let the model work in a loop: it asks to read or edit files, we do what it
-     asks and hand the result back, over and over, until it says "DONE".
-  4. Save what it changed (the diff), a full log of its steps, and a tidy
-     one-line summary record.
+What happens in run_ticket():
+  1. The workspace is reset to a clean state.
+  2. The model gets the system prompt and the ticket text (no ticket id).
+  3. Loop: one model response = one turn. The model's tool calls are run, the
+     results go back to it, until it calls `finish`, or a limit is hit, or the API
+     fails for good.
+  4. The diff is captured, the workspace is reset again, and the run folder is
+     written. metadata.json is written LAST, so a folder without it is a run that
+     was interrupted.
 
-The same loop runs for both models. You (Qwen) and your teammate (gpt-oss)
-share this exact file.
+Run folder (Harness I/O Spec):
+    <runs_dir>/<ticket_id>__r<repeat>__<YYYYMMDDTHHMMSSZ>/
+        transcript.jsonl   everything, in full, one JSON object per line
+        patch.diff         what the model changed
+        report.md          the model's finish report (empty if it never finished)
+        metadata.json      the summary record, written last
+
+Status: finished | limit_reached | api_error | harness_error
+
+A daily limit or an auth error (StopSession from model_client) still writes a
+complete run folder, then is re-raised so run.py can stop the whole session.
 """
 
 import json
+import os
 import time
-from engine import config, repo
-from engine.model_client import call_model
-from engine import config as _config
-from engine.tools import load_tool_schemas, run_tool
-TOOL_SCHEMAS = load_tool_schemas(_config.TOOLS_FILE)
+import traceback
+from datetime import datetime, timedelta, timezone
 
-# This is the instruction we give the model at the very start of every ticket.
-# It tells the model who it's pretending to be and how to behave.
-SYSTEM_PROMPT = (
-    "You are a software engineer resolving a ticket in a code repository. "
-    "Investigate the code using the tools, then make the change the ticket asks for. "
-    "Only edit files when you are confident. If you cannot complete the ticket with the "
-    "information available, say so plainly instead of guessing. "
-    "When you are finished, reply with a short summary of exactly what you changed and why, "
-    "and begin that final message with the word DONE."
-)
-# Note: we treat "a message that starts with DONE" as the model's way of saying
-# it has finished. This works the same across different models.
+from engine import config
+from engine import repo as default_repo
+from engine.model_client import ApiError, StopSession, call_model as default_call_model
+from engine.tools import run_tool
+
+# Sent when the model replies with text and no tool call. A fixed message, so
+# every run (and both harnesses) gets exactly the same nudge.
+NUDGE = ("You replied without calling a tool. Keep working with the tools, and call "
+         "`finish` with your report when the ticket is resolved.")
 
 
-def run_ticket(ticket):
+def format_ticket(ticket):
+    """The ticket as the model sees it. Never includes the ticket id."""
+    parts = [f"Ticket: {ticket.get('title', '')}"]
+    if (ticket.get("body") or "").strip():
+        parts.append(ticket["body"])
+    if (ticket.get("repro_steps") or "").strip():
+        parts.append(f"Steps to reproduce:\n{ticket['repro_steps']}")
+    if (ticket.get("suggested_fix") or "").strip():
+        parts.append(f"Suggested fix:\n{ticket['suggested_fix']}")
+    return "\n\n".join(parts)
+
+
+def run_ticket(ticket, repeat, settings, ws, tool_schemas, *, model=None,
+               runs_dir=None, repo_api=None, call=None, clock=time.monotonic,
+               utcnow=None, run_tests_enabled=None, line_numbers=None):
     """
-    Run ONE ticket from start to finish.
-    `ticket` is a dict like: {"id": "...", "description": "...", "baseline": "..."}.
-    Returns a small results record (dict) and also writes a full log to disk.
+    Run one ticket. Returns the metadata dict (the same content as metadata.json).
+
+    ticket         dict from eval/tickets/<id>.json (needs ticket_id, build, title, ...)
+    repeat         1-based repeat number
+    settings       config.load_settings()
+    ws             a Workspace from repo.make_workspace()
+    tool_schemas   tools.load_tool_schemas(config.TOOLS_FILE)
+    The rest is for tests; the defaults are what real runs use.
     """
-    # Friendly name of whichever model is active right now (Qwen or gpt-oss).
-    model_label = config.MODELS[config.ACTIVE]["label"]
-    # Which clean state to reset to. "HEAD" = the latest commit of the site repo.
-    baseline = ticket.get("baseline", "HEAD")
+    info = config.model_info(model)
+    run = _Run(
+        ticket=ticket, repeat=repeat, settings=settings, ws=ws,
+        tool_schemas=tool_schemas, info=info,
+        runs_dir=runs_dir or config.runs_dir(model),
+        repo_api=repo_api or default_repo,
+        call=call or default_call_model,
+        clock=clock,
+        utcnow=utcnow or (lambda: datetime.now(timezone.utc)),
+        run_tests_enabled=(config.RUN_TESTS_ENABLED if run_tests_enabled is None
+                           else run_tests_enabled),
+        line_numbers=(config.READ_FILE_LINE_NUMBERS if line_numbers is None
+                      else line_numbers),
+    )
+    try:
+        run.converse()
+    except StopSession as e:                  # daily limit / auth: save, then stop all
+        run.stop_error = e
+        run.log("api_error", fatal=True, **_error_fields(e))
+        run.set_end("api_error", e.kind, str(e))
+        run.stats["waited_seconds"] += e.waited_seconds
+    except ApiError as e:                     # this run failed; the session goes on
+        run.log("api_error", fatal=False, **_error_fields(e))
+        run.set_end("api_error", e.kind, str(e))
+        run.stats["waited_seconds"] += e.waited_seconds
+    except Exception as e:                    # a bug in the harness, not the model
+        run.harness_error("run", e)
+    run.finish_up()
+    if run.stop_error is not None:
+        raise run.stop_error
+    return run.metadata
 
-    # STEP 1: clean slate — undo any leftover edits from a previous run.
-    baseline_rev = repo.reset_clean(baseline)
 
-    # STEP 2: start the conversation. First the system instruction, then the ticket.
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": _format_ticket(ticket)},
-    ]
+def _error_fields(e):
+    return {"kind": e.kind, "status": e.status, "message": str(e),
+            "retry_log": e.retry_log, "waited_seconds": e.waited_seconds}
 
-    step_log = []           # we record every single step here, for the log file
-    final_message = ""      # the model's closing summary
-    stop_reason = "max_steps"   # how the loop ended (updated below)
 
-    # STEP 3: the loop. Each pass = one turn from the model.
-    # We cap it at MAX_STEPS so a confused model can't loop forever.
-    for step in range(config.MAX_STEPS):
-        # Ask the model what it wants to do next.
-        reply = _call_with_retries(messages, step_log)
-        # Keep the model's turn in the conversation history so it remembers.
-        messages.append(reply["message"])
+def _stamp(moment):
+    return moment.strftime("%Y%m%dT%H%M%SZ")
 
-        # CASE A: the model sent text but did NOT ask to use a tool.
-        # That usually means it's either finished or just thinking out loud.
-        if not reply["tool_calls"]:
-            final_message = reply["text"]
-            step_log.append({"step": step, "type": "message", "text": final_message})
-            # Did it signal it's done?
-            if final_message.strip().upper().startswith("DONE"):
-                stop_reason = "done"
+
+def _iso(moment):
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class _Run:
+    def __init__(self, *, ticket, repeat, settings, ws, tool_schemas, info,
+                 runs_dir, repo_api, call, clock, utcnow, run_tests_enabled,
+                 line_numbers):
+        self.ticket = ticket
+        self.repeat = repeat
+        self.settings = settings
+        self.ws = ws
+        self.tool_schemas = tool_schemas
+        self.info = info
+        self.repo = repo_api
+        self.call = call
+        self.clock = clock
+        self.utcnow = utcnow
+        self.run_tests_enabled = run_tests_enabled
+        self.line_numbers = line_numbers
+
+        self.stats = {"turns": 0, "tool_calls": 0, "invalid_tool_calls": 0,
+                      "input_tokens": 0, "output_tokens": 0, "reasoning_tokens": 0,
+                      "api_retries": 0, "waited_seconds": 0.0,
+                      "tool_use_failed_turns": 0}
+        self.status = "limit_reached"
+        self.stop_reason = None
+        self.error = None
+        self.report = ""
+        self.request_params = None
+        self.stop_error = None
+
+        # a unique, empty folder; if the same ticket/repeat starts in the same
+        # second, move the timestamp on by one second
+        self.started = utcnow().replace(microsecond=0)
+        while True:
+            self.run_id = f"{ticket['ticket_id']}__r{repeat}__{_stamp(self.started)}"
+            self.run_dir = os.path.join(runs_dir, self.run_id)
+            try:
+                os.makedirs(self.run_dir)
                 break
-            # It talked but didn't act or finish — give it one gentle nudge.
-            messages.append({
-                "role": "user",
-                "content": "If the ticket is resolved, reply starting with DONE. "
-                           "Otherwise continue using the tools.",
-            })
-            continue   # go to the next loop pass
+            except FileExistsError:
+                self.started += timedelta(seconds=1)
+        self.transcript = open(os.path.join(self.run_dir, "transcript.jsonl"), "w",
+                               encoding="utf-8", newline="\n")
 
-        # CASE B: the model asked to use one or more tools. Run each one.
-        for tc in reply["tool_calls"]:
-            # If the model's request was garbled (bad JSON), don't crash —
-            # tell it to try again with proper formatting.
-            if not tc["args_ok"]:
-                result = (f"Error: your arguments were not valid JSON. "
-                          f"Call {tc['name']} again with valid JSON.")
-            else:
-                # Actually run the tool (read_file / write_file / list_files)
-                # on the code copy, and get back a text result.
-                result = run_tool(tc["name"], tc["args"], config.REPO_DIR).output
+    # ── transcript ────────────────────────────────────────────────────────
+    def log(self, event_type, **fields):
+        entry = {"type": event_type, "ts": _iso(self.utcnow()), **fields}
+        self.transcript.write(json.dumps(entry, ensure_ascii=False, default=str) + "\n")
+        self.transcript.flush()          # written as it happens, so a crash loses nothing
 
+    # ── how the run ended ─────────────────────────────────────────────────
+    def set_end(self, status, reason, error=None):
+        self.status, self.stop_reason, self.error = status, reason, error
 
-            # Write this tool use into the step log.
-            step_log.append({
-                "step": step, "type": "tool_call", "tool": tc["name"],
-                "args": tc["args"], "args_ok": tc["args_ok"],
-                "result_preview": result[:500],   # first 500 chars, to keep logs small
-            })
-            # Hand the tool's result back to the model so it can continue.
-            messages.append({
-                "role": "tool",
-                "tool_call_id": tc["id"],
-                "content": result,
-            })
+    def harness_error(self, where, exc):
+        self.log("harness_error", where=where, error=f"{type(exc).__name__}: {exc}",
+                 traceback=traceback.format_exc())
+        self.set_end("harness_error", where, f"{type(exc).__name__}: {exc}")
 
-    # STEP 4: the model is done (or hit the cap). Capture what it changed.
-    diff = repo.get_diff()   # the exact lines of code the model added/removed
+    # ── the loop ──────────────────────────────────────────────────────────
+    def converse(self):
+        s = self.settings
+        ticket_text = format_ticket(self.ticket)
+        messages = [{"role": "system", "content": s["system_prompt"]},
+                    {"role": "user", "content": ticket_text}]
+        self.log("run_start", run_id=self.run_id, ticket_id=self.ticket["ticket_id"],
+                 build=self.ticket["build"], repeat=self.repeat, model=self.info["label"],
+                 model_id=self.info["model_id"], settings_hash=s["settings_hash"])
+        self.log("system", content=s["system_prompt"])
+        self.log("user", content=ticket_text)
 
-    # Build the tidy one-record summary of this run.
-    record = {
-        "ticket_id": ticket["id"],
-        "model": model_label,
-        "baseline": baseline,
-        "baseline_rev": baseline_rev,
-        "stop_reason": stop_reason,        # "done" or "max_steps"
-        "steps_used": len(step_log),
-        "diff": diff,                      # what changed
-        "made_change": bool(diff.strip()), # True if it edited anything at all
-        "model_final_message": final_message,
-        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
-    }
+        self.repo.reset(self.ws)         # start from a clean workspace
+        start = self.clock()
 
-    # Save the full step-by-step log to its own file.
-    _write_log(ticket["id"], model_label, step_log)
-    # Reset once more so we leave the repo clean for the next run / next person.
-    repo.reset_clean(baseline)
-    return record
+        while True:
+            if self.stats["turns"] >= s["max_turns"]:
+                return self.set_end("limit_reached", "max_turns")
+            # time spent waiting on rate limits doesn't count against max_seconds
+            if self.clock() - start - self.stats["waited_seconds"] >= s["max_seconds"]:
+                return self.set_end("limit_reached", "max_seconds")
 
+            reply = self.call(messages, self.tool_schemas, s,
+                              model_id=self.info["model_id"],
+                              extra_params=self.info.get("extra_params"))
+            self.stats["turns"] += 1
+            turn = self.stats["turns"]
+            self._count_reply(reply)
+            messages.append(reply["message"])
+            self.log("model_turn", turn=turn, text=reply["text"],
+                     reasoning=reply["reasoning"],
+                     tool_calls=[{"id": tc["id"], "name": tc["name"],
+                                  "raw_args": tc["raw_args"], "args_ok": tc["args_ok"]}
+                                 for tc in reply["tool_calls"]],
+                     usage=reply["usage"], finish_reason=reply["finish_reason"],
+                     generation_failed=reply["generation_failed"],
+                     failed_generation=reply["failed_generation"],
+                     request_params=reply["request_params"],
+                     retry_log=reply["retry_log"],
+                     waited_seconds=reply["waited_seconds"],
+                     latency_seconds=reply["latency_seconds"])
 
-# ── small helper functions ────────────────────────────────────────────────
+            if not reply["tool_calls"]:
+                # text only: nudge it (this turn is already counted)
+                messages.append({"role": "user", "content": NUDGE})
+                self.log("nudge", turn=turn, content=NUDGE)
+                continue
 
-def _format_ticket(ticket):
-    """Turn the ticket dict into the plain text we send the model."""
-    lines = [f"TICKET {ticket['id']}"]
-    if ticket.get("title"):
-        lines.append(f"Title: {ticket['title']}")
-    lines.append("")                    # blank line
-    lines.append(ticket["description"]) # the actual ask
-    return "\n".join(lines)
+            calls = reply["tool_calls"]
+            for index, tc in enumerate(calls):
+                result = run_tool(tc["name"], tc["args"], self.ws.path,
+                                  max_output_chars=s["max_tool_output_chars"],
+                                  run_tests_enabled=self.run_tests_enabled,
+                                  line_numbers=self.line_numbers)
+                self.stats["tool_calls"] += 1
+                if result.invalid:
+                    self.stats["invalid_tool_calls"] += 1
+                messages.append({"role": "tool", "tool_call_id": tc["id"],
+                                 "content": result.output})
+                self.log("tool_result", turn=turn, tool_call_id=tc["id"],
+                         name=tc["name"], output=result.output, invalid=result.invalid,
+                         finished=result.finished, detail=result.detail)
+                if result.finished:
+                    self.report = result.report or ""
+                    skipped = [c["id"] for c in calls[index + 1:]]
+                    if skipped:      # nothing runs after finish
+                        self.log("skipped_after_finish", turn=turn, tool_call_ids=skipped)
+                    return self.set_end("finished", "finish")
 
+    def _count_reply(self, reply):
+        usage = reply["usage"]
+        self.stats["input_tokens"] += usage["input_tokens"] or 0
+        self.stats["output_tokens"] += usage["output_tokens"] or 0
+        self.stats["reasoning_tokens"] += usage["reasoning_tokens"] or 0
+        self.stats["api_retries"] += reply["api_retries"]
+        self.stats["waited_seconds"] += reply["waited_seconds"]
+        if reply["generation_failed"]:
+            self.stats["tool_use_failed_turns"] += 1
+        self.request_params = reply["request_params"]
 
-def _call_with_retries(messages, step_log):
-    """
-    Call the model, but if the network/API hiccups (e.g. a rate limit),
-    wait a moment and try again a couple of times instead of crashing.
-    """
-    last_err = None
-    for attempt in range(config.MAX_TOOLCALL_RETRIES + 1):
+    # ── after the loop ────────────────────────────────────────────────────
+    def finish_up(self):
+        diff = b""
         try:
-            return call_model(messages, TOOL_SCHEMAS)   # the real call
-        except Exception as e:          # something went wrong talking to Groq
-            last_err = e
-            step_log.append({"type": "api_error", "attempt": attempt, "error": str(e)})
-            time.sleep(2 * (attempt + 1))   # wait longer each retry
-    # If all retries failed, return an empty "assistant" turn so the loop
-    # ends gracefully for this ticket instead of blowing up the whole run.
-    return {"text": f"(model call failed: {last_err})", "tool_calls": [],
-            "message": {"role": "assistant", "content": "(model call failed)"}}
+            diff = self.repo.capture_diff(self.ws)
+        except Exception as e:
+            self.harness_error("capture_diff", e)
+        try:
+            self.repo.reset(self.ws)     # leave the workspace clean
+        except Exception as e:
+            self.harness_error("final_reset", e)
 
+        try:
+            harness_commit = self.repo.harness_commit()
+        except Exception:
+            harness_commit = "unknown"
 
-def _write_log(ticket_id, model_label, step_log):
-    """Save every step of this run to logs/<ticket>_<model>.jsonl (one JSON per line)."""
-    import os
-    os.makedirs(config.LOGS_DIR, exist_ok=True)
-    safe_model = model_label.replace("/", "_")   # no slashes in filenames
-    path = os.path.join(config.LOGS_DIR, f"{ticket_id}_{safe_model}.jsonl")
-    with open(path, "w", encoding="utf-8") as fh:
-        for entry in step_log:
-            fh.write(json.dumps(entry) + "\n")
+        with open(os.path.join(self.run_dir, "patch.diff"), "wb") as fh:
+            fh.write(diff)
+        with open(os.path.join(self.run_dir, "report.md"), "w",
+                  encoding="utf-8", newline="\n") as fh:
+            fh.write(self.report)
+
+        self.log("run_end", status=self.status, stop_reason=self.stop_reason,
+                 error=self.error)
+        self.transcript.close()
+
+        ended = self.utcnow().replace(microsecond=0)
+        st = self.stats
+        self.metadata = {
+            "run_id": self.run_id,
+            "ticket_id": self.ticket["ticket_id"],
+            "build": self.ticket["build"],
+            "model": self.info["label"],
+            "model_id": self.info["model_id"],
+            "harness": config.HARNESS_NAME,
+            "harness_commit": harness_commit,
+            "settings_hash": self.settings["settings_hash"],
+            "repeat": self.repeat,
+            "started_at": _iso(self.started),
+            "ended_at": _iso(ended),
+            "status": self.status,
+            "turns": st["turns"],
+            "tool_calls": st["tool_calls"],
+            "invalid_tool_calls": st["invalid_tool_calls"],
+            "input_tokens": st["input_tokens"],
+            "output_tokens": st["output_tokens"],
+            # extra fields (listed in docs/decisions.md)
+            "reasoning_tokens": st["reasoning_tokens"],
+            "stop_reason": self.stop_reason,
+            "error": self.error,
+            "api_retries": st["api_retries"],
+            "waited_seconds": st["waited_seconds"],
+            "tool_use_failed_turns": st["tool_use_failed_turns"],
+            "request_params": self.request_params,
+            "app_ref": getattr(self.ws, "app_ref", None),
+            "app_commit": getattr(self.ws, "app_commit", None),
+            "base_commit": getattr(self.ws, "base_commit", None),
+        }
+        # written last: a folder without metadata.json is an interrupted run
+        with open(os.path.join(self.run_dir, "metadata.json"), "w",
+                  encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(self.metadata, indent=2, ensure_ascii=False) + "\n")

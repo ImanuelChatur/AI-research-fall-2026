@@ -21,3 +21,30 @@
 - Account page reveals whether an email is already in use by another account.
 - A password reset doesn't log out existing sessions: signed-cookie sessions can't be revoked.
 - The development server's access log prints request paths, including `/reset/<token>`.
+
+## Harness (gpt-oss): model client and runner
+Settled with the team. The Qwen side needs to know about the ones marked (tell Qwen).
+
+Run loop
+- One model response is one turn, even if it contains several tool calls. API retries do not count as turns.
+- If the model replies with text and no tool call, it gets a fixed nudge message. That reply is already counted as a turn.
+- The run ends when the model calls `finish(report)`. This replaces the old "reply starting with DONE".
+- `max_turns` or `max_seconds` reached gives `limit_reached`. An API failure after retries gives `api_error`; no fake reply is ever inserted. A bug in the harness gives `harness_error`.
+- `max_seconds` does not count time spent waiting on rate limits.
+- Calls after `finish` in the same turn are not run; they are logged as `skipped_after_finish`. (tell Qwen)
+- The `finish` call counts in `tool_calls`. (tell Qwen)
+- `report.md` is always written, and is empty if the model never finished.
+- A daily limit or auth error still saves a complete run folder, then stops the whole session.
+
+Model client
+- `reasoning_effort` is pinned to `"medium"` so a Groq default change cannot change the study. It is recorded in `request_params`.
+- The model's `reasoning` is saved in the transcript and is not sent back to Groq. (tell Qwen)
+- SDK retries are off; `api_retries` in settings is the real number of retries. Per-minute 429s and 5xx errors are retried, following `retry-after` (capped at 120 s). Daily limits, 413 and 401/403 are not retried.
+- Groq's 400 `tool_use_failed` is the model's mistake, not an API failure: it becomes a counted turn with one invalid tool call.
+- An invalid tool call has `args = None`. Its broken JSON is not replayed to Groq; the history uses `{}` and the original text stays in the transcript.
+- Output tokens are sent as `max_completion_tokens`.
+
+Run folder
+- Layout follows the Harness I/O Spec. `metadata.json` is written last, so a folder without it is an interrupted run.
+- Extra metadata fields: `reasoning_tokens`, `stop_reason`, `error`, `api_retries`, `waited_seconds`, `tool_use_failed_turns`, `request_params`, `app_ref`, `app_commit`, `base_commit`.
+- If the same ticket and repeat start in the same second, the folder timestamp moves forward one second.
