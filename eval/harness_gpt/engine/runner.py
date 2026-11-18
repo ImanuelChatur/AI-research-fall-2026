@@ -63,7 +63,7 @@ def run_ticket(ticket):
         # Ask the model what it wants to do next.
         reply = _call_with_retries(messages, step_log)
         # Keep the model's turn in the conversation history so it remembers.
-        messages.append(reply["raw"])
+        messages.append(reply["message"])
 
         # CASE A: the model sent text but did NOT ask to use a tool.
         # That usually means it's either finished or just thinking out loud.
@@ -159,7 +159,7 @@ def _call_with_retries(messages, step_log):
     # If all retries failed, return an empty "assistant" turn so the loop
     # ends gracefully for this ticket instead of blowing up the whole run.
     return {"text": f"(model call failed: {last_err})", "tool_calls": [],
-            "raw": {"role": "assistant", "content": "(model call failed)"}}
+            "message": {"role": "assistant", "content": "(model call failed)"}}
 
 
 def _write_log(ticket_id, model_label, step_log):

@@ -64,7 +64,7 @@ def main():
     # 3. the loop (small, inline version of the real runner)
     for step in range(10):
         reply = call_model(messages, TOOL_SCHEMAS)
-        messages.append(reply["raw"])
+        messages.append(reply["message"])
 
         if not reply["tool_calls"]:
             print("=== MODEL'S FINAL ANSWER ===")
