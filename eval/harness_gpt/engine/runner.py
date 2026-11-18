@@ -17,7 +17,9 @@ import json
 import time
 from engine import config, repo
 from engine.model_client import call_model
-from engine.tools import TOOL_SCHEMAS, run_tool
+from engine import config as _config
+from engine.tools import load_tool_schemas, run_tool
+TOOL_SCHEMAS = load_tool_schemas(_config.TOOLS_FILE)
 
 # This is the instruction we give the model at the very start of every ticket.
 # It tells the model who it's pretending to be and how to behave.
@@ -92,7 +94,8 @@ def run_ticket(ticket):
             else:
                 # Actually run the tool (read_file / write_file / list_files)
                 # on the code copy, and get back a text result.
-                result = run_tool(tc["name"], tc["args"], config.REPO_DIR)
+                result = run_tool(tc["name"], tc["args"], config.REPO_DIR).output
+
 
             # Write this tool use into the step log.
             step_log.append({
