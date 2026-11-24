@@ -48,12 +48,19 @@ TOOLS_FILE = os.path.join(SHARED_DIR, "tools.json")
 # This is the gpt-oss harness, so that's the default. MODEL=qwen still works.
 ACTIVE = os.environ.get("MODEL", "gpt_oss")
 
-# label = the <model> folder name under eval/runs/. Must match the Qwen harness.
-# extra_params: per-model API parameters (step 2 / model_client.py fills these in,
-# e.g. reasoning_effort for gpt-oss).
+# label = the <model> folder name under eval/runs/.
+# extra_params = per-model Groq request fields, recorded in metadata.request_params.
+# Pinned on purpose, so a change in Groq's defaults can't change the study.
+#   gpt-oss: reasoning_effort low|medium|high. reasoning_format is NOT allowed.
+#   Qwen 3.8: reasoning_effort none|default|low|medium|high ("default" returns no
+#             reasoning on Groq). With tool calling, reasoning_format must be
+#             "parsed" (reasoning in message.reasoning) or "hidden".
+# Both run this same harness: MODEL=gpt_oss (default) or MODEL=qwen.
 MODELS = {
-    "qwen":    {"label": "qwen",    "model_id": "qwen/qwen3.8-27b",  "extra_params": {}},
-    "gpt_oss": {"label": "gpt_oss", "model_id": "openai/gpt-oss-20b", "extra_params": {}},
+    "qwen":    {"label": "qwen",    "model_id": "qwen/qwen3.8-27b",
+                "extra_params": {"reasoning_effort": "medium", "reasoning_format": "parsed"}},
+    "gpt_oss": {"label": "gpt_oss", "model_id": "openai/gpt-oss-20b",
+                "extra_params": {"reasoning_effort": "medium"}},
 }
 
 HARNESS_NAME = "harness_gpt"

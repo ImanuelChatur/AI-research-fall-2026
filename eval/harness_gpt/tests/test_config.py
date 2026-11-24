@@ -120,3 +120,13 @@ def test_any_edit_changes_the_hash(fake_shared):
     (fake_shared / "system_prompt.md").write_text("A different prompt.\n")
     h3 = config.load_settings(path)["settings_hash"]
     assert len({h1, h2, h3}) == 3
+
+def test_per_model_request_params():
+    """Groq rejects reasoning_format for gpt-oss, and requires parsed/hidden for
+    Qwen when tools are used; reasoning_effort is pinned for both."""
+    gpt = config.MODELS["gpt_oss"]["extra_params"]
+    qwen = config.MODELS["qwen"]["extra_params"]
+    assert gpt == {"reasoning_effort": "medium"}
+    assert "reasoning_format" not in gpt
+    assert qwen["reasoning_format"] in ("parsed", "hidden")
+    assert qwen["reasoning_effort"] in ("none", "default", "low", "medium", "high")
