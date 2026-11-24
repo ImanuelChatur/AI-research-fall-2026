@@ -142,6 +142,7 @@ def run_ticket(ticket, repeat):
     metadata = {
         "run_id": run_id,
         "ticket_id": ticket_id,
+        "ticket_type": ticket.get("ticket_type"),
         "build": build,
         "model": config.MODEL_LABEL,
         "model_id": config.MODEL_ID,
