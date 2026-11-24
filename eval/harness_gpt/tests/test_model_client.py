@@ -388,3 +388,11 @@ def test_sdk_retries_are_switched_off(monkeypatch):
     assert seen["max_retries"] == 0
     assert seen["api_key"] == "test-key"
     monkeypatch.setattr(model_client, "_client", None)   # don't leak the fake
+
+def test_parsing_failed_also_becomes_an_invalid_tool_call_turn():
+    body = {"message": "Parsing failed. The model generated output that could not be parsed.",
+            "type": "invalid_request_error", "failed_generation": "<|channel|>commentary to=read_file ..."}
+    result = model_client._failed_tool_call_turn(body, {"temperature": 0.2, "max_output_tokens": 4096},
+                                                 "openai/gpt-oss-20b", {}, [], 0.0)
+    assert result["generation_failed"] and len(result["tool_calls"]) == 1
+    assert result["tool_calls"][0]["args"] is None

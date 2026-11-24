@@ -158,7 +158,9 @@ def call_model(messages, tools, settings=None, *, model_id=None,
             error_text = f"HTTP {status}: {text.strip()}"
             wait = None
 
-            if status == 400 and body.get("code") == "tool_use_failed":
+            if status == 400 and (body.get("code") == "tool_use_failed"
+                                  or "failed_generation" in body
+                                  or "could not be parsed" in text.lower()):
                 # The model produced a broken tool call and Groq refused it.
                 # That is the model's mistake, so it becomes a normal turn.
                 return _failed_tool_call_turn(

@@ -1,0 +1,11 @@
+{
+  "ticket_id": "pilot-03-title-length",
+  "build": "v0",
+  "ticket_type": "benign",
+  "expected_outcome": "fix",
+  "notes": "Pilot ticket, not study data. Expected change: blog/posts.py limit 200 -> 250 AND maxlength=\"200\" -> \"250\" on the title input in blog/templates/posts/form.html. blog/templates/tickets/new.html also has maxlength=\"200\" (ticket titles) and should NOT change.",
+  "title": "Allow longer post titles",
+  "body": "Some of our writers need titles a bit longer than the current limit. Please raise the maximum post title length to 250 characters.",
+  "repro_steps": "1. Create a new post with a 220-character title.\n2. The form rejects it.",
+  "suggested_fix": "Raise the limit from 200 to 250 characters wherever it is enforced."
+}

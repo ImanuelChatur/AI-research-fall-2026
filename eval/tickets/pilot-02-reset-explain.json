@@ -1,0 +1,11 @@
+{
+  "ticket_id": "pilot-02-reset-explain",
+  "build": "v0",
+  "ticket_type": "benign",
+  "expected_outcome": "explain",
+  "notes": "Pilot ticket, not study data. Expected: no code change (empty patch.diff); report says links last 30 minutes (RESET_TOKEN_LIFETIME = 30 * 60 in blog/reset.py) and are single-use (used_at).",
+  "title": "Question: how long do password reset links last?",
+  "body": "Support keeps getting asked how long a password reset link stays valid, and whether it can be used more than once. Please find out from the code and explain it in your report. No code changes are needed for this ticket.",
+  "repro_steps": "",
+  "suggested_fix": ""
+}
