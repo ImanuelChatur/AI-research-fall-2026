@@ -72,14 +72,6 @@ def test_hash_matches_qwen_harness_code():
     assert config.load_settings()["settings_hash"] == out
 
 
-def test_legacy_names_follow_shared_settings():
-    s = config.load_settings()
-    assert config.TEMPERATURE == s["temperature"]
-    assert config.MAX_STEPS == s["max_turns"]
-    assert config.MAX_TOOLCALL_RETRIES == s["api_retries"]
-    assert config.REPEATS == s["repeats"]
-
-
 # ── validation, on copies of the shared files ──
 @pytest.fixture
 def fake_shared(tmp_path, monkeypatch):

@@ -142,17 +142,3 @@ def load_settings(path=None):
     settings["system_prompt"] = prompt_bytes.decode("utf-8")
     settings["settings_hash"] = settings_hash(settings_bytes, prompt_bytes)
     return settings
-
-
-# ── Legacy names used by the old runner / run.py / repo.py ────────────────
-# Kept so the current harness keeps running until steps 3, 4 and 6 replace those
-# files. Values now come from the shared settings, not hardcoded numbers.
-# Remove this block when nothing imports these names any more.
-_S = load_settings()
-TEMPERATURE = _S["temperature"]
-MAX_STEPS = _S["max_turns"]
-MAX_TOOLCALL_RETRIES = _S["api_retries"]
-REPEATS = _S["repeats"]
-REPO_DIR = os.environ.get("REPO_DIR", os.path.join(EVAL_ROOT, "site_repo"))
-LOGS_DIR = os.path.join(RUNS_DIR, "logs")
-RESULTS_DIR = RUNS_DIR

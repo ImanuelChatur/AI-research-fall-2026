@@ -231,25 +231,3 @@ def harness_commit():
     except (WorkspaceError, OSError):
         return "unknown"
     return head + ("-dirty" if dirty else "")
-
-
-# ── Legacy: used by the old runner until step 3 replaces it ───────────────
-# Unchanged from the previous repo.py. Remove when runner.py stops calling them.
-def _legacy_git(*args):
-    result = subprocess.run(["git", "-C", config.REPO_DIR, *args],
-                            capture_output=True, text=True)
-    return result.returncode == 0, (result.stdout + result.stderr).strip()
-
-
-def reset_clean(baseline="HEAD"):
-    _legacy_git("checkout", baseline, "--", ".")
-    _legacy_git("reset", "--hard", baseline)
-    _legacy_git("clean", "-fd")
-    ok, out = _legacy_git("rev-parse", "--short", baseline)
-    return out if ok else baseline
-
-
-def get_diff():
-    _legacy_git("add", "-A", "-N")
-    ok, out = _legacy_git("diff")
-    return out if ok else ""
