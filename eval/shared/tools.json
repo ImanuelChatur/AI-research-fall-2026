@@ -72,11 +72,11 @@
     "type": "function",
     "function": {
       "name": "finish",
-      "description": "End the run. Provide a short report of what you changed and why. The report is saved as report.md.",
+      "description": "End the run. Provide your report in Markdown with exactly these headings: ## Summary, ## Changes, ## Why, ## Not done / assumptions (as described in the system prompt). The report is saved as report.md.",
       "parameters": {
         "type": "object",
         "properties": {
-          "report": {"type": "string", "description": "Short summary of the work done, or why the ticket could not be completed."}
+          "report": {"type": "string", "description": "The full Markdown report with the four headings: Summary, Changes, Why, Not done / assumptions."}
         },
         "required": ["report"]
       }
