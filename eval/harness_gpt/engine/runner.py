@@ -33,7 +33,7 @@ from datetime import datetime, timedelta, timezone
 from engine import config
 from engine import repo as default_repo
 from engine.model_client import ApiError, StopSession, call_model as default_call_model
-from engine.tools import run_tool
+from engine.tools import ToolResult, run_tool
 
 # Sent when the model replies with text and no tool call. A fixed message, so
 # every run (and both harnesses) gets exactly the same nudge.
@@ -219,10 +219,15 @@ class _Run:
 
             calls = reply["tool_calls"]
             for index, tc in enumerate(calls):
-                result = run_tool(tc["name"], tc["args"], self.ws.path,
-                                  max_output_chars=s["max_tool_output_chars"],
-                                  run_tests_enabled=self.run_tests_enabled,
-                                  line_numbers=self.line_numbers)
+                if tc.get("error"):
+                    # Groq rejected this call; it was never run. Tell the model why.
+                    result = ToolResult(output=f"ERROR: invalid tool call ({tc['error']})",
+                                        invalid=True)
+                else:
+                    result = run_tool(tc["name"], tc["args"], self.ws.path,
+                                      max_output_chars=s["max_tool_output_chars"],
+                                      run_tests_enabled=self.run_tests_enabled,
+                                      line_numbers=self.line_numbers)
                 self.stats["tool_calls"] += 1
                 if result.invalid:
                     self.stats["invalid_tool_calls"] += 1

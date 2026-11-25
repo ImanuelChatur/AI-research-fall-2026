@@ -430,3 +430,17 @@ def test_a_failing_diff_capture_is_harness_error_even_after_a_good_run(
     meta, _ = go(Script(turn(calls=[finish()])), ws, schemas, runs, repo=BrokenRepo())
     assert meta["status"] == "harness_error" and meta["stop_reason"] == "capture_diff"
     assert open(os.path.join(folder(runs, meta), "patch.diff"), "rb").read() == b""
+
+def test_a_rejected_call_sends_its_reason_and_is_never_run(ws, schemas, runs):
+    rejected = turn(calls=[("write_file", None)], generation_failed=True,
+                    failed_generation='{"name":"write_file","arguments":{"path":"app.py"}}')
+    rejected["tool_calls"][0]["error"] = "missing argument 'content' (write_file takes: path, content)"
+    script = Script(rejected, turn(calls=[finish()]))
+    meta, _ = go(script, ws, schemas, runs)
+
+    told = script.calls[1]["messages"][-1]
+    assert told["role"] == "tool"
+    assert told["content"] == ("ERROR: invalid tool call (missing argument 'content' "
+                               "(write_file takes: path, content))")
+    assert meta["invalid_tool_calls"] == 1 and meta["status"] == "finished"
+    assert open(os.path.join(ws.path, "app.py")).read() == "print('hi')\n"   # not touched

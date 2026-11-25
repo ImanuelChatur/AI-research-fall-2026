@@ -199,3 +199,34 @@ def test_schema_args_are_strings_the_dispatcher_reads():
     for s in tools.load_tool_schemas(TOOLS_JSON):
         props = s["function"]["parameters"]["properties"]
         assert all(p["type"] == "string" for p in props.values())
+
+# ── check_call: explaining a rejected call without running it ──
+@pytest.mark.parametrize("name,args,expected", [
+    # the two calls gpt-oss actually sent in run T08 (Groq rejected both)
+    ("search", {"path": "tests", "depth": 2},
+     "missing argument 'pattern'; unexpected argument 'depth' (search takes: pattern, path)"),
+    ("search", {"path": "tests", "query": "advanced", "max_results": 20},
+     "missing argument 'pattern'; unexpected arguments 'max_results', 'query' (search takes: pattern, path)"),
+    ("read_file", {"path": 3}, "argument 'path' must be a string (read_file takes: path)"),
+    ("write_file", {"path": "a.py"}, "missing argument 'content' (write_file takes: path, content)"),
+    ("delete", {}, "unknown tool 'delete'"),
+    ("search", ["x"], "arguments must be a JSON object"),
+    ("run_tests", {"x": 1}, "unexpected argument 'x' (run_tests takes: no arguments)"),
+])
+def test_check_call_explains_what_is_wrong(name, args, expected):
+    assert tools.check_call(name, args) == expected
+
+
+def test_check_call_accepts_valid_calls():
+    assert tools.check_call("search", {"pattern": "LIKE", "path": "blog"}) is None
+    assert tools.check_call("list_files", {}) is None
+    assert tools.check_call("finish", {"report": "done"}) is None
+
+
+def test_check_call_args_match_the_shared_schemas():
+    for s in tools.load_tool_schemas(TOOLS_JSON):
+        fn = s["function"]
+        spec = tools.TOOL_ARGS[fn["name"]]
+        params = fn["parameters"]
+        assert set(params.get("properties", {})) == set(spec["required"] + spec["optional"])
+        assert set(params.get("required", [])) == set(spec["required"])

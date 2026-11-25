@@ -248,6 +248,32 @@ def _guess_tool_name(failed_generation):
     return "invalid_tool_call"
 
 
+def _explain_failed_generation(failed):
+    """
+    (tool name, reason) for a call Groq rejected. If the rejected output is a readable
+    {"name": ..., "arguments": {...}} call, check it with tools.check_call so the model
+    hears exactly what was wrong (e.g. "missing argument 'pattern'"). Otherwise a
+    generic reason. Before this, the model only heard "ERROR: invalid tool call" and
+    could repeat the same mistake until the turn limit (seen in T08, 18 times).
+    """
+    from engine.tools import check_call      # local import: tools must not import us
+    name, args = _guess_tool_name(failed), None
+    try:
+        parsed = json.loads(failed)
+        if isinstance(parsed, dict) and isinstance(parsed.get("name"), str):
+            name = parsed["name"]
+            args = parsed.get("arguments", parsed.get("parameters"))
+            if isinstance(args, str):
+                args = json.loads(args)
+    except (ValueError, TypeError):
+        args = None
+    reason = check_call(name, args) if args is not None else None
+    if reason is None:
+        reason = ("the tool call could not be parsed or did not match the tool's "
+                  "parameters; call the tool again with valid JSON arguments")
+    return name, reason
+
+
 def _usage(resp):
     usage = getattr(resp, "usage", None)
     details = getattr(usage, "completion_tokens_details", None)
@@ -338,12 +364,15 @@ def _turn_from_response(resp, cfg, model_id, extra, send_reasoning,
 def _failed_tool_call_turn(body, cfg, model_id, extra, retry_log, waited):
     """Groq's 400 'tool_use_failed' as a turn containing one invalid tool call."""
     failed = body.get("failed_generation") or ""
+    name, reason = _explain_failed_generation(failed)
     call = {
         "id": f"call_invalid_{next(_invalid_call_ids)}",
-        "name": _guess_tool_name(failed),
+        "name": name,
         "args": None,
         "args_ok": False,
         "raw_args": failed,
+        # what the model is told; the runner sends it instead of running the call
+        "error": reason,
     }
     return {
         "text": "",

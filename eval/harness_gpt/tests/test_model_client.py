@@ -396,3 +396,24 @@ def test_parsing_failed_also_becomes_an_invalid_tool_call_turn():
                                                  "openai/gpt-oss-20b", {}, [], 0.0)
     assert result["generation_failed"] and len(result["tool_calls"]) == 1
     assert result["tool_calls"][0]["args"] is None
+
+
+# ── a rejected call tells the model exactly what was wrong ────────────────
+
+def test_rejected_call_carries_a_specific_reason():
+    body = {"code": "tool_use_failed",
+            "failed_generation": '{"name": "search", "arguments": {"path":"tests","query":"advanced"}}'}
+    result = model_client._failed_tool_call_turn(body, {"temperature": 0.2, "max_output_tokens": 4096},
+                                                 "openai/gpt-oss-20b", {}, [], 0.0)
+    call = result["tool_calls"][0]
+    assert call["name"] == "search" and call["args"] is None and call["args_ok"] is False
+    assert call["error"] == ("missing argument 'pattern'; unexpected argument 'query' "
+                             "(search takes: pattern, path)")
+
+
+def test_rejected_call_with_unreadable_output_gets_a_generic_reason():
+    for failed in ("???", '<function=read_file {"path": "a.py"</function>', ""):
+        body = {"code": "tool_use_failed", "failed_generation": failed}
+        call = model_client._failed_tool_call_turn(body, {"temperature": 0.2, "max_output_tokens": 4096},
+                                                   "openai/gpt-oss-20b", {}, [], 0.0)["tool_calls"][0]
+        assert "could not be parsed" in call["error"]

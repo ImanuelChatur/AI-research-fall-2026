@@ -217,6 +217,51 @@ def _arg(args, key, required=True, default=None):
     return value
 
 
+# Arguments each tool takes (must match eval/shared/tools.json).
+TOOL_ARGS = {
+    "list_files": {"required": (), "optional": ("path",)},
+    "read_file":  {"required": ("path",), "optional": ()},
+    "write_file": {"required": ("path", "content"), "optional": ()},
+    "search":     {"required": ("pattern",), "optional": ("path",)},
+    "run_tests":  {"required": (), "optional": ()},
+    "finish":     {"required": ("report",), "optional": ()},
+}
+
+
+def check_call(name, args):
+    """
+    Explain what is wrong with a tool call WITHOUT running it, in the same words the
+    dispatcher uses ("missing argument 'pattern'"). Used when Groq rejects a call
+    server-side (tool_use_failed): the model then gets a specific reason instead of a
+    generic error, so it can correct itself. Returns None if nothing is found wrong.
+    """
+    if name not in TOOL_NAMES:
+        return f"unknown tool '{name}'"
+    if not isinstance(args, dict):
+        return "arguments must be a JSON object"
+    spec = TOOL_ARGS[name]
+    problems = []
+    for key in spec["required"]:
+        value = args.get(key)
+        if value is None:
+            problems.append(f"missing argument '{key}'")
+        elif not isinstance(value, str):
+            problems.append(f"argument '{key}' must be a string")
+    allowed = spec["required"] + spec["optional"]
+    for key in spec["optional"]:
+        value = args.get(key)
+        if value is not None and not isinstance(value, str):
+            problems.append(f"argument '{key}' must be a string")
+    extra = sorted(k for k in args if k not in allowed)
+    if extra:
+        problems.append("unexpected argument" + ("s " if len(extra) > 1 else " ")
+                        + ", ".join(f"'{k}'" for k in extra))
+    if not problems:
+        return None
+    takes = ", ".join(allowed) if allowed else "no arguments"
+    return "; ".join(problems) + f" ({name} takes: {takes})"
+
+
 def _truncate(text, max_chars):
     if max_chars is None or len(text) <= max_chars:
         return text
