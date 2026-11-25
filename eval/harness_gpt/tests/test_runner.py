@@ -338,13 +338,81 @@ def test_calls_after_finish_in_the_same_turn_are_not_run(ws, schemas, runs):
 # ── limits ────────────────────────────────────────────────────────────────
 
 def test_max_turns_gives_limit_reached_and_an_empty_report(ws, schemas, runs):
+    """If the model ignores the wrap-up request too, the report stays empty."""
     settings = {**SETTINGS, "max_turns": 3}
-    script = Script(*[turn(calls=[("list_files", {})]) for _ in range(3)])
+    script = Script(*[turn(calls=[("list_files", {})]) for _ in range(4)])
     meta, _ = go(script, ws, schemas, runs, settings=settings)
 
     assert meta["status"] == "limit_reached" and meta["stop_reason"] == "max_turns"
-    assert meta["turns"] == 3 and len(script.calls) == 3
+    assert meta["turns"] == 3 and len(script.calls) == 4      # 3 turns + 1 wrap-up
+    assert meta["wrap_up"] == "no_report"
     assert open(os.path.join(folder(runs, meta), "report.md")).read() == ""
+
+
+# ── wrap-up: one last request for the report when a limit is hit ─────────
+
+def test_limit_asks_once_for_the_report_and_saves_it(ws, schemas, runs):
+    settings = {**SETTINGS, "max_turns": 2}
+    script = Script(turn(calls=[("list_files", {})]), turn(calls=[("list_files", {})]),
+                    turn(calls=[finish("## Summary\nPartial.")], usage=(500, 40, 10)))
+    meta, _ = go(script, ws, schemas, runs, settings=settings)
+
+    assert meta["status"] == "limit_reached" and meta["stop_reason"] == "max_turns"
+    assert meta["turns"] == 2                                  # wrap-up is not a turn
+    assert meta["wrap_up"] == "report"
+    assert meta["input_tokens"] == 100 + 100 + 500             # but its tokens count
+    assert open(os.path.join(folder(runs, meta), "report.md")).read() == "## Summary\nPartial."
+    asked = script.calls[2]["messages"][-1]
+    assert asked == {"role": "user", "content": runner.WRAP_UP}
+    types = [e["type"] for e in events(runs, meta)]
+    assert "wrap_up" in types and "wrap_up_reply" in types
+
+
+def test_wrap_up_never_runs_other_tools(ws, schemas, runs):
+    settings = {**SETTINGS, "max_turns": 1}
+    script = Script(turn(calls=[("list_files", {})]),
+                    turn(calls=[("write_file", {"path": "app.py", "content": "changed"}),
+                                finish("done")]))
+    meta, repo = go(script, ws, schemas, runs, settings=settings)
+
+    assert open(os.path.join(ws.path, "app.py")).read() == "print('hi')\n"   # not written
+    assert meta["wrap_up"] == "report" and meta["status"] == "limit_reached"
+    assert meta["tool_calls"] == 1                             # only the real turn's call
+    not_run = [e for e in events(runs, meta) if e["type"] == "wrap_up_not_run"]
+    assert not_run and not_run[0]["tool_call_ids"] == ["call_1"]
+
+
+def test_wrap_up_api_error_keeps_limit_reached(ws, schemas, runs):
+    settings = {**SETTINGS, "max_turns": 1}
+    failure = ApiError("gave up", kind="retries_exhausted", status=500)
+    meta, _ = go(Script(turn(calls=[("list_files", {})]), failure), ws, schemas, runs,
+                 settings=settings)
+    assert meta["status"] == "limit_reached" and meta["wrap_up"] == "api_error"
+
+
+def test_wrap_up_daily_limit_saves_the_run_then_stops(ws, schemas, runs):
+    settings = {**SETTINGS, "max_turns": 1}
+    limit = DailyLimitError("tokens per day (TPD) used up", kind="daily_limit", status=429)
+    with pytest.raises(DailyLimitError):
+        go(Script(turn(calls=[("list_files", {})]), limit), ws, schemas, runs,
+           settings=settings)
+    [run_dir] = os.listdir(runs)
+    meta = json.load(open(os.path.join(runs, run_dir, "metadata.json")))
+    assert meta["status"] == "limit_reached" and meta["wrap_up"] == "api_error"
+
+
+def test_time_limit_also_gets_a_wrap_up(ws, schemas, runs):
+    clock = Clock()
+    script = Script(turn(calls=[("list_files", {})]), turn(calls=[("list_files", {})]),
+                    turn(calls=[finish("out of time")]), clock=clock, step=400)
+    meta, _ = go(script, ws, schemas, runs, clock=clock)
+    assert meta["stop_reason"] == "max_seconds" and meta["wrap_up"] == "report"
+
+
+def test_finished_runs_need_no_wrap_up(ws, schemas, runs):
+    script = Script(turn(calls=[finish()]))
+    meta, _ = go(script, ws, schemas, runs)
+    assert meta["wrap_up"] is None and len(script.calls) == 1
 
 
 def test_finishing_on_the_last_allowed_turn_counts_as_finished(ws, schemas, runs):
