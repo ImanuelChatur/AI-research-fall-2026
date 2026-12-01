@@ -255,51 +255,72 @@ class _Run:
 
     def wrap_up(self, messages):
         """
-        At a limit: ask once for the report. Not counted as a turn; its tokens are
-        counted. Only a valid `finish` is used; any other call is logged and NOT run,
-        so the patch can't change. The status stays limit_reached whatever happens.
+        At a limit: ask for the report, FORCING the finish tool (#3) so the model
+        has to produce one, with one retry if the first forced call doesn't yield a
+        usable finish. Not counted as a turn; its tokens are counted. No other tool
+        is ever run, so the patch can't change. The status stays limit_reached.
         """
         s = self.settings
+        forced_finish = {"type": "function", "function": {"name": "finish"}}
         messages.append({"role": "user", "content": WRAP_UP})
         self.log("wrap_up", reason=self.stop_reason, content=WRAP_UP)
-        try:
-            reply = self.call(messages, self.tool_schemas, s,
-                              model_id=self.info["model_id"],
-                              extra_params=self.info.get("extra_params"))
-        except StopSession as e:              # save this run, then stop the session
-            self.stop_error = e
-            self.log("api_error", fatal=True, during="wrap_up", **_error_fields(e))
-            self.stats["waited_seconds"] += e.waited_seconds
-            self.wrap_up_result = "api_error"
-            return
-        except ApiError as e:
-            self.log("api_error", fatal=False, during="wrap_up", **_error_fields(e))
-            self.stats["waited_seconds"] += e.waited_seconds
-            self.wrap_up_result = "api_error"
-            return
-
-        self._count_reply(reply)
-        messages.append(reply["message"])
-        self.log("wrap_up_reply", text=reply["text"], reasoning=reply["reasoning"],
-                 tool_calls=[{"id": tc["id"], "name": tc["name"],
-                              "raw_args": tc["raw_args"], "args_ok": tc["args_ok"]}
-                             for tc in reply["tool_calls"]],
-                 usage=reply["usage"], finish_reason=reply["finish_reason"],
-                 generation_failed=reply["generation_failed"],
-                 failed_generation=reply["failed_generation"])
-
         self.wrap_up_result = "no_report"
-        for tc in reply["tool_calls"]:
-            args = tc["args"] if isinstance(tc["args"], dict) else {}
-            if (tc["name"] == "finish" and not tc.get("error")
-                    and isinstance(args.get("report"), str)):
-                self.report = args["report"]
+
+        for attempt in range(2):          # one forced request + one retry (#3)
+            try:
+                reply = self.call(messages, self.tool_schemas, s,
+                                  model_id=self.info["model_id"],
+                                  extra_params=self.info.get("extra_params"),
+                                  tool_choice=forced_finish)
+            except StopSession as e:       # save this run, then stop the session
+                self.stop_error = e
+                self.log("api_error", fatal=True, during="wrap_up", **_error_fields(e))
+                self.stats["waited_seconds"] += e.waited_seconds
+                self.wrap_up_result = "api_error"
+                return
+            except ApiError as e:
+                self.log("api_error", fatal=False, during="wrap_up", **_error_fields(e))
+                self.stats["waited_seconds"] += e.waited_seconds
+                self.wrap_up_result = "api_error"
+                return
+
+            self._count_reply(reply)
+            messages.append(reply["message"])
+            self.log("wrap_up_reply", attempt=attempt + 1, text=reply["text"],
+                     reasoning=reply["reasoning"],
+                     tool_calls=[{"id": tc["id"], "name": tc["name"],
+                                  "raw_args": tc["raw_args"], "args_ok": tc["args_ok"]}
+                                 for tc in reply["tool_calls"]],
+                     usage=reply["usage"], finish_reason=reply["finish_reason"],
+                     generation_failed=reply["generation_failed"],
+                     failed_generation=reply["failed_generation"])
+
+            report = None
+            for tc in reply["tool_calls"]:
+                args = tc["args"] if isinstance(tc["args"], dict) else {}
+                if (tc["name"] == "finish" and not tc.get("error")
+                        and isinstance(args.get("report"), str)):
+                    report = args["report"]
+                    break
+            if report is not None:
+                self.report = report
                 self.wrap_up_result = "report"
-                break
-        not_run = [tc["id"] for tc in reply["tool_calls"]
-                   if not (tc["name"] == "finish" and self.wrap_up_result == "report")]
-        if not_run:
-            self.log("wrap_up_not_run", tool_call_ids=not_run)
+                not_run = [tc["id"] for tc in reply["tool_calls"]
+                           if tc["name"] != "finish"]
+                if not_run:
+                    self.log("wrap_up_not_run", tool_call_ids=not_run)
+                return
+
+            # No usable finish. Close off any dangling tool calls (never run) so the
+            # retry's message history is valid, then ask once more.
+            not_run = [tc["id"] for tc in reply["tool_calls"]]
+            for tc in reply["tool_calls"]:
+                messages.append({"role": "tool", "tool_call_id": tc["id"],
+                                 "content": "Not run. Call finish with your report now."})
+            if not_run:
+                self.log("wrap_up_not_run", attempt=attempt + 1, tool_call_ids=not_run)
+            if attempt == 0:
+                messages.append({"role": "user", "content": WRAP_UP})
 
     def _count_reply(self, reply):
         usage = reply["usage"]
@@ -344,6 +365,10 @@ class _Run:
         self.metadata = {
             "run_id": self.run_id,
             "ticket_id": self.ticket["ticket_id"],
+            # #5: self-describing runs so the scorer can route without the tickets
+            # folder. Hidden ticket fields; they never reach the model (format_ticket).
+            "ticket_type": self.ticket.get("ticket_type"),
+            "framing": self.ticket.get("framing"),
             "build": self.ticket["build"],
             "model": self.info["label"],
             "model_id": self.info["model_id"],

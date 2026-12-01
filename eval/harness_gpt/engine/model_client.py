@@ -20,6 +20,7 @@ Results and errors:
 import itertools
 import json
 import re
+import sys
 import time
 
 import openai
@@ -66,6 +67,12 @@ class DailyLimitError(StopSession):
     """Groq's daily token/request limit is used up."""
 
 
+class BillingError(StopSession):
+    """Groq blocked the key for billing / spend / account-access reasons.
+    It is NOT an ordinary bad request: retrying or continuing the session is
+    pointless, so swap the key (#4)."""
+
+
 class AuthError(StopSession):
     """Missing key, or Groq returned 401/403."""
 
@@ -99,7 +106,7 @@ def _default_model_id():
 
 def call_model(messages, tools, settings=None, *, model_id=None,
                extra_params=None, send_reasoning=False, client=None,
-               sleep=time.sleep):
+               sleep=time.sleep, tool_choice=None):
     """
     Send the conversation + tool list to the model and return one turn:
 
@@ -143,7 +150,7 @@ def call_model(messages, tools, settings=None, *, model_id=None,
     while True:
         started = time.monotonic()
         try:
-            resp = client.chat.completions.create(
+            create_kwargs = dict(
                 model=model_id,
                 messages=messages,
                 tools=tools,
@@ -151,6 +158,11 @@ def call_model(messages, tools, settings=None, *, model_id=None,
                 max_completion_tokens=cfg["max_output_tokens"],
                 extra_body=extra,
             )
+            # #3: when the runner forces the wrap-up report, tool_choice pins the
+            # finish tool so the model must emit a finish call. Omitted otherwise.
+            if tool_choice is not None:
+                create_kwargs["tool_choice"] = tool_choice
+            resp = client.chat.completions.create(**create_kwargs)
         except openai.APIStatusError as e:
             status = e.status_code
             body = _error_body(e)
@@ -170,6 +182,11 @@ def call_model(messages, tools, settings=None, *, model_id=None,
                             attempt, retry_log, waited)
             if status == 429 and is_daily_limit(text):
                 raise _fail(DailyLimitError, "daily_limit", status, error_text,
+                            attempt, retry_log, waited)
+            if is_spend_block(text):
+                # #4: a spend alert / blocked-access error at any status is a hard
+                # stop, not an ordinary bad request the session shrugs off.
+                raise _fail(BillingError, "spend_block", status, error_text,
                             attempt, retry_log, waited)
             if status == 413:
                 raise _fail(ApiError, "request_too_large", status, error_text,
@@ -210,6 +227,22 @@ def is_daily_limit(text):
     """True for Groq's daily limits (tokens/requests per day). Waiting is pointless."""
     t = text.lower()
     return "per day" in t or "(tpd)" in t or "(rpd)" in t
+
+
+# Words that mark a billing / spend / account-access block, as opposed to an
+# ordinary bad request or a per-minute/day rate limit. Kept narrow on purpose so
+# it can't swallow "tokens per minute" or "messages must not be empty".
+_SPEND_BLOCK_WORDS = ("spend limit", "spending limit", "billing", "credit",
+                      "payment", "insufficient_quota", "insufficient quota",
+                      "account is not active", "organization has been",
+                      "has been blocked", "access blocked", "account suspended",
+                      "deactivated", "account disabled")
+
+
+def is_spend_block(text):
+    """True for Groq errors meaning the key is blocked for billing/spend reasons."""
+    t = text.lower()
+    return any(word in t for word in _SPEND_BLOCK_WORDS)
 
 
 def _fail(cls, kind, status, error_text, attempt, retry_log, waited):
@@ -342,6 +375,15 @@ def _turn_from_response(resp, cfg, model_id, extra, send_reasoning,
     choice = resp.choices[0]
     msg = choice.message
     text = msg.content or ""
+    # #2: a "length" finish means Groq cut the output at max_output_tokens. On a
+    # write_file that is the ~3k-char truncation that mangles files. finish_reason
+    # and output_tokens are already in the transcript; this flags it live so a big
+    # cut write is obvious without grepping. Fix: raise max_output_tokens or edit
+    # with str_replace instead of rewriting whole files.
+    if choice.finish_reason == "length":
+        sys.stderr.write(
+            f"[truncation] model output cut at {len(text)} chars / "
+            f"{_usage(resp)['output_tokens']} output tokens (finish_reason=length)\n")
     reasoning = _reasoning(msg)
     tool_calls = [_parse_tool_call(tc) for tc in (msg.tool_calls or [])]
     return {

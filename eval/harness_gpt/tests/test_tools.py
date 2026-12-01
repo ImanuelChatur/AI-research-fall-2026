@@ -125,6 +125,39 @@ def test_write_file_folder(ws):
     assert call(ws, "write_file", path="blog", content="x").output == "ERROR: path is a folder: blog"
 
 
+# ── str_replace: surgical single-occurrence edit ──
+def test_str_replace_changes_one_occurrence(ws):
+    r = call(ws, "str_replace", path="blog/posts.py",
+             old_str="return 'x'", new_str="return 'y'")
+    assert r.output == "ok: replaced 1 occurrence in blog/posts.py" and not r.invalid
+    assert (ws / "blog" / "posts.py").read_text() == "import os\ndef view():\n    return 'y'\n"
+
+
+def test_str_replace_empty_new_str_deletes(ws):
+    r = call(ws, "str_replace", path="blog/posts.py", old_str="import os\n", new_str="")
+    assert r.output == "ok: replaced 1 occurrence in blog/posts.py"
+    assert (ws / "blog" / "posts.py").read_text() == "def view():\n    return 'x'\n"
+
+
+def test_str_replace_rejects_missing_ambiguous_and_absent_file(ws):
+    assert call(ws, "str_replace", path="blog/posts.py", old_str="nope", new_str="x"
+                ).output == "ERROR: old_str not found in blog/posts.py"
+    (ws / "dup.py").write_text("a\na\n")
+    assert call(ws, "str_replace", path="dup.py", old_str="a\n", new_str="b\n").output == (
+        "ERROR: old_str found 2 times in dup.py; add surrounding text to make it unique")
+    assert (ws / "dup.py").read_text() == "a\na\n"                    # unchanged
+    assert call(ws, "str_replace", path="missing.py", old_str="a", new_str="b"
+                ).output == "ERROR: file not found: missing.py"
+    assert call(ws, "str_replace", path="blog/posts.py", old_str="", new_str="x"
+                ).output == "ERROR: old_str must not be empty"
+
+
+def test_str_replace_path_safety(ws):
+    assert call(ws, "str_replace", path="../outside.txt", old_str="secret", new_str="x"
+                ).output == "ERROR: path not allowed: ../outside.txt"
+    assert (ws.parent / "outside.txt").read_text() == "secret\n"
+
+
 # ── search: regex, plain-text fallback, 200 cap ──
 def test_search(ws):
     assert call(ws, "search", pattern="posts").output == "blog/db.py:1: SELECT * FROM posts"

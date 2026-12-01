@@ -48,6 +48,22 @@
   {
     "type": "function",
     "function": {
+      "name": "str_replace",
+      "description": "Replace ONE exact, unique occurrence of old_str with new_str in a file. Use this to change a few lines instead of rewriting the whole file with write_file. Fails without changing anything if old_str is missing or appears more than once, so include enough surrounding text to make old_str unique. Path is relative to the workspace root.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {"type": "string", "description": "File to edit, e.g. 'blog/posts.py'."},
+          "old_str": {"type": "string", "description": "Exact text to replace. Must appear exactly once in the file."},
+          "new_str": {"type": "string", "description": "Replacement text. May be empty to delete old_str."}
+        },
+        "required": ["path", "old_str", "new_str"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
       "name": "search",
       "description": "Search the project for a pattern. Returns matching lines as 'file:line: text', at most 200 matches.",
       "parameters": {

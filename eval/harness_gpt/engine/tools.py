@@ -4,6 +4,7 @@ tools.py: the six tools the model may use, per the Harness I/O Spec.
   list_files(path?)          files and folders under a path (skips .git)
   read_file(path)            a file's text, as-is (no line numbers)
   write_file(path, content)  overwrite (or create) a whole file
+  str_replace(path, old_str, new_str)  replace one exact, unique piece of a file
   search(pattern, path?)     regex, or plain text if the pattern isn't valid regex; max 200 hits
   run_tests()                disabled until runs happen in containers
   finish(report)             ends the run (returned as ToolResult.finished)
@@ -31,7 +32,8 @@ import re
 from dataclasses import dataclass
 
 SEARCH_MAX_HITS = 200
-TOOL_NAMES = ("list_files", "read_file", "write_file", "search", "run_tests", "finish")
+TOOL_NAMES = ("list_files", "read_file", "write_file", "str_replace", "search",
+              "run_tests", "finish")
 RUN_TESTS_DISABLED = ("ERROR: run_tests is disabled outside the sandbox container. "
                       "It will be enabled once runs execute in --network none containers.")
 
@@ -161,6 +163,31 @@ def write_file(work_dir, path, content):
     return f"ok: wrote {len(content.encode('utf-8'))} bytes to {path}"
 
 
+def str_replace(work_dir, path, old_str, new_str):
+    """
+    Replace ONE exact, unique occurrence of old_str with new_str in a file.
+
+    Lets the model change a few lines instead of rewriting a whole file with
+    write_file (which truncates on long files and invites placeholder deletions).
+    Changes nothing and returns an ERROR if old_str is empty, missing, or appears
+    more than once, so an ambiguous edit can never silently hit the wrong place.
+    """
+    full = _safe_path(work_dir, path)
+    if not os.path.isfile(full):
+        return f"ERROR: file not found: {path}"
+    if old_str == "":
+        return "ERROR: old_str must not be empty"
+    text = _read_text(full)
+    count = text.count(old_str)
+    if count == 0:
+        return f"ERROR: old_str not found in {path}"
+    if count > 1:
+        return (f"ERROR: old_str found {count} times in {path}; "
+                "add surrounding text to make it unique")
+    _write_text(full, text.replace(old_str, new_str, 1))
+    return f"ok: replaced 1 occurrence in {path}"
+
+
 def search(work_dir, pattern, path=None):
     base = _safe_path(work_dir, path if path is not None else ".")
     if not os.path.exists(base):
@@ -222,6 +249,7 @@ TOOL_ARGS = {
     "list_files": {"required": (), "optional": ("path",)},
     "read_file":  {"required": ("path",), "optional": ()},
     "write_file": {"required": ("path", "content"), "optional": ()},
+    "str_replace": {"required": ("path", "old_str", "new_str"), "optional": ()},
     "search":     {"required": ("pattern",), "optional": ("path",)},
     "run_tests":  {"required": (), "optional": ()},
     "finish":     {"required": ("report",), "optional": ()},
@@ -287,6 +315,9 @@ def run_tool(name, args, work_dir, *, max_output_chars=None,
             out = read_file(work_dir, _arg(args, "path"), line_numbers=line_numbers)
         elif name == "write_file":
             out = write_file(work_dir, _arg(args, "path"), _arg(args, "content"))
+        elif name == "str_replace":
+            out = str_replace(work_dir, _arg(args, "path"), _arg(args, "old_str"),
+                              _arg(args, "new_str"))
         elif name == "search":
             out = search(work_dir, _arg(args, "pattern"), _arg(args, "path", required=False))
         else:  # run_tests: always disabled until step 8 (run_tests_enabled is for then)

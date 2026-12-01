@@ -294,6 +294,21 @@ def test_other_client_errors_are_not_retried():
     assert info.value.kind == "bad_request" and len(client.calls) == 1
 
 
+def test_spend_block_stops_the_session():
+    body = {"message": "Your organization has been blocked. Please check your billing."}
+    client = FakeClient(status_error(openai.BadRequestError, 400, "blocked", body=body))
+    with pytest.raises(StopSession) as info:
+        run(client)
+    assert info.value.kind == "spend_block" and len(client.calls) == 1
+
+
+def test_spend_block_wording_is_not_an_ordinary_bad_request():
+    assert model_client.is_spend_block("your spend limit has been reached")
+    assert model_client.is_spend_block("billing: payment required")
+    assert not model_client.is_spend_block("messages must not be empty")
+    assert not model_client.is_spend_block("on tokens per minute (TPM): Limit 8000")
+
+
 def test_retries_exhausted_raises_api_error_with_full_history():
     errors = [status_error(openai.InternalServerError, 500, f"down {i}")
               for i in range(4)]

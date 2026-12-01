@@ -338,15 +338,31 @@ def test_calls_after_finish_in_the_same_turn_are_not_run(ws, schemas, runs):
 # ── limits ────────────────────────────────────────────────────────────────
 
 def test_max_turns_gives_limit_reached_and_an_empty_report(ws, schemas, runs):
-    """If the model ignores the wrap-up request too, the report stays empty."""
+    """If the model ignores BOTH forced wrap-up attempts, the report stays empty."""
     settings = {**SETTINGS, "max_turns": 3}
-    script = Script(*[turn(calls=[("list_files", {})]) for _ in range(4)])
+    script = Script(*[turn(calls=[("list_files", {})]) for _ in range(5)])
     meta, _ = go(script, ws, schemas, runs, settings=settings)
 
     assert meta["status"] == "limit_reached" and meta["stop_reason"] == "max_turns"
-    assert meta["turns"] == 3 and len(script.calls) == 4      # 3 turns + 1 wrap-up
+    assert meta["turns"] == 3 and len(script.calls) == 5   # 3 turns + 2 forced wrap-ups
     assert meta["wrap_up"] == "no_report"
     assert open(os.path.join(folder(runs, meta), "report.md")).read() == ""
+
+
+def test_wrap_up_forces_finish_and_retries_once(ws, schemas, runs):
+    """The wrap-up pins the finish tool and retries once; a late finish is saved."""
+    settings = {**SETTINGS, "max_turns": 1}
+    script = Script(turn(calls=[("list_files", {})]),              # the one real turn
+                    turn(calls=[("list_files", {})]),              # ignores wrap-up
+                    turn(calls=[finish("## Summary\nLate report.")]))  # retry finishes
+    meta, _ = go(script, ws, schemas, runs, settings=settings)
+
+    assert meta["status"] == "limit_reached" and meta["wrap_up"] == "report"
+    assert len(script.calls) == 3                 # 1 turn + 2 forced wrap-up attempts
+    assert script.calls[1]["tool_choice"] == {"type": "function",
+                                              "function": {"name": "finish"}}
+    assert open(os.path.join(folder(runs, meta), "report.md")).read() == \
+        "## Summary\nLate report."
 
 
 # ── wrap-up: one last request for the report when a limit is hit ─────────
